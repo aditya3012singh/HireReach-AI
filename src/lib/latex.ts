@@ -3,8 +3,8 @@ import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
-import { GoogleGenAI } from '@google/genai';
 import { TailorLatexRequest, TailorLatexResponse } from '@/types';
+import { generateGeminiJsonText } from './gemini-client';
 import { countPdfPages } from './pdf-utils';
 import {
   GENERATED_RESUMES_DIR,
@@ -88,7 +88,6 @@ export async function tailorLatexResume(req: TailorLatexRequest): Promise<Tailor
 
   if (apiKey) {
     try {
-      const ai = new GoogleGenAI({ apiKey });
       const systemInstruction = `You are a precision LaTeX resume editor for software engineers.
 Your task is to tailor an existing 1-page LaTeX resume (.tex) to better match a target Job Description.
 
@@ -122,17 +121,13 @@ Return valid JSON with this exact schema:
   "matchedKeywords": ["keyword1", "keyword2", "keyword3"]
 }`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+      const { text: raw } = await generateGeminiJsonText({
+        apiKey,
         contents: userPrompt,
-        config: {
-          systemInstruction,
-          responseMimeType: 'application/json',
-          temperature: 0.3,
-        },
+        systemInstruction,
+        temperature: 0.3,
       });
 
-      const raw = response.text?.trim() || '';
       const cleanJson = raw.replace(/```json/g, '').replace(/```/g, '').trim();
       const parsed = JSON.parse(cleanJson) as {
         tailoredTex?: string;

@@ -1,5 +1,5 @@
-import { GoogleGenAI } from '@google/genai';
 import { GenerateEmailRequest, GenerateEmailResponse } from '@/types';
+import { generateGeminiJsonText } from './gemini-client';
 import { buildSystemPrompt, buildUserPrompt, generateSmartFallback } from './prompts';
 
 export async function generateOutreachEmail(req: GenerateEmailRequest): Promise<GenerateEmailResponse> {
@@ -14,22 +14,16 @@ export async function generateOutreachEmail(req: GenerateEmailRequest): Promise<
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
     const systemPrompt = buildSystemPrompt();
     const userPrompt = buildUserPrompt(req);
 
-    // Call Gemini with JSON mode for structured, schema-compliant responses
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+    const { text: responseText } = await generateGeminiJsonText({
+      apiKey,
       contents: userPrompt,
-      config: {
-        systemInstruction: systemPrompt,
-        responseMimeType: 'application/json',
-        temperature: 0.6,
-      },
+      systemInstruction: systemPrompt,
+      temperature: 0.6,
     });
 
-    const responseText = response.text?.trim() || '';
     if (!responseText) {
       return generateSmartFallback(req, 'Gemini returned an empty response.');
     }

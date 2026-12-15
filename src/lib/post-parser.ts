@@ -1,5 +1,5 @@
-import { GoogleGenAI } from '@google/genai';
 import { EmailTone, OutreachMode, ParsedHiringPost } from '@/types';
+import { generateGeminiJsonText } from './gemini-client';
 import { importJobFromUrl } from './job-discovery';
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
@@ -427,9 +427,8 @@ export async function parseHiringPost(params: {
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+    const { text: raw } = await generateGeminiJsonText({
+      apiKey,
       contents: `Author Name (if provided): ${resolvedAuthor || 'Unknown'}
 Source URL (if fetched): ${sourceUrl || 'Pasted text'}
 Desired Email Tone: ${tone.toUpperCase()}
@@ -455,15 +454,11 @@ Extract and verify structured outreach details as valid JSON:
   "connectionContext": "Best 1-sentence opening hook tailored to '${tone}' tone referencing the role, company, or post",
   "jobDescription": "Clean, readable summary of responsibilities, required skills, and qualifications"
 }`,
-      config: {
-        systemInstruction:
-          'You verify and extract structured job and contact fields from hiring posts or job descriptions. Return valid JSON only. Never invent an email address, recruiter name, or Job ID not present in the source.',
-        responseMimeType: 'application/json',
-        temperature: 0.15,
-      },
+      systemInstruction:
+        'You verify and extract structured job and contact fields from hiring posts or job descriptions. Return valid JSON only. Never invent an email address, recruiter name, or Job ID not present in the source.',
+      temperature: 0.15,
     });
 
-    const raw = response.text?.trim() || '';
     const cleanJson = raw.replace(/```json/g, '').replace(/```/g, '').trim();
     const parsed = JSON.parse(cleanJson) as Partial<ParsedHiringPost>;
 
