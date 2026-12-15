@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { PDFParse } from 'pdf-parse';
 import { requireAppAuth } from '@/lib/auth';
+import { extractPdfDetails } from '@/lib/pdf-utils';
 
 export async function POST(req: NextRequest) {
   const authErr = requireAppAuth(req);
@@ -22,9 +22,8 @@ export async function POST(req: NextRequest) {
     let extractedText = '';
 
     if (fileType.includes('pdf') || fileName.toLowerCase().endsWith('.pdf')) {
-      const parser = new PDFParse({ data: buffer });
-      const result = await parser.getText();
-      extractedText = result.text || '';
+      const parsed = await extractPdfDetails(buffer);
+      extractedText = parsed.text;
     } else {
       // Plain text or markdown
       extractedText = buffer.toString('utf-8');

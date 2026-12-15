@@ -4,8 +4,8 @@ import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import { GoogleGenAI } from '@google/genai';
-import { PDFParse } from 'pdf-parse';
 import { TailorLatexRequest, TailorLatexResponse } from '@/types';
+import { countPdfPages } from './pdf-utils';
 import {
   GENERATED_RESUMES_DIR,
   ensureDir,
@@ -265,16 +265,6 @@ function localHeuristicLatexTailor(
  * Compiles LaTeX source into a PDF saved under generated-resumes/.
  * Tries local pdflatex -> local tectonic -> online TeX Live (latex.ytotech.com).
  */
-async function countPdfPages(pdfBuf: Buffer): Promise<number | undefined> {
-  try {
-    const parser = new PDFParse({ data: pdfBuf });
-    const parsed = await parser.getText();
-    return typeof parsed.total === 'number' ? parsed.total : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export async function compileLatexToPdf(
   tex: string,
   companyName?: string,
