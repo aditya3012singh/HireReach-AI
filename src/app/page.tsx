@@ -35,6 +35,7 @@ import {
   Phone,
   MessageCircle,
   AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 
 export default function HomePage() {
@@ -209,24 +210,30 @@ export default function HomePage() {
           const targetJD = intake.text || '';
 
           if (intake.kind === 'post') {
-            const parseRes = await fetch('/api/parse-post', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                postText: intake.text,
-                authorName: intake.authorName,
-                tone: 'concise',
-                apiKey: localApiKey,
-              }),
-            });
-            if (parseRes.ok) {
-              const parsed = (await parseRes.json()) as ParsedHiringPost;
-              setActiveTab('studio');
-              setJobDescription(parsed.jobDescription);
-              setExtractedPhones(parsed.extractedPhones || []);
-              setFetchWarning(parsed.fetchWarning || '');
-              setPendingVerification(parsed);
-              return;
+            setActiveTab('studio');
+            setJobDescription(intake.text || '');
+            setIsParsingPost(true);
+            try {
+              const parseRes = await fetch('/api/parse-post', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  postText: intake.text,
+                  authorName: intake.authorName,
+                  tone: 'concise',
+                  apiKey: localApiKey,
+                }),
+              });
+              if (parseRes.ok) {
+                const parsed = (await parseRes.json()) as ParsedHiringPost;
+                setJobDescription(parsed.jobDescription);
+                setExtractedPhones(parsed.extractedPhones || []);
+                setFetchWarning(parsed.fetchWarning || '');
+                setPendingVerification(parsed);
+                return;
+              }
+            } finally {
+              setIsParsingPost(false);
             }
           }
 
@@ -420,6 +427,9 @@ export default function HomePage() {
     setIsParsingPost(true);
     setErrorMessage('');
     setFetchWarning('');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     try {
       const res = await fetch('/api/parse-post', {
         method: 'POST',
@@ -711,7 +721,39 @@ Requirements:
 
         {activeTab === 'studio' && (
           <>
-            {pendingVerification && (
+            {isParsingPost && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-5 bg-white border-2 border-zinc-900 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4"
+              >
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-200">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-zinc-900 text-white flex items-center justify-center shrink-0">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-zinc-900">
+                        Checking &amp; Verifying Post with AI…
+                      </h3>
+                      <p className="text-xs text-zinc-500 truncate">
+                        Extracting exact job title, company, recruiter email, Job ID, and best outreach hook
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-zinc-100 text-zinc-700 border border-zinc-200 shrink-0 animate-pulse">
+                    Parsing…
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 animate-pulse">
+                  <div className="h-9 rounded-xl bg-zinc-100 border border-zinc-200" />
+                  <div className="h-9 rounded-xl bg-zinc-100 border border-zinc-200" />
+                  <div className="h-9 rounded-xl bg-zinc-100 border border-zinc-200" />
+                </div>
+              </div>
+            )}
+
+            {!isParsingPost && pendingVerification && (
               <VerificationPreview
                 key={`${pendingVerification.jobTitle}-${pendingVerification.companyName}-${pendingVerification.recipientEmail}`}
                 initialData={pendingVerification}
@@ -903,9 +945,19 @@ Requirements:
                         type="button"
                         onClick={() => parseStudioInput()}
                         disabled={isParsingPost}
-                        className="text-xs font-medium text-zinc-700 hover:text-zinc-950 underline transition disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition disabled:opacity-60"
                       >
-                        {isParsingPost ? 'Verifying...' : 'Verify & Extract'}
+                        {isParsingPost ? (
+                          <>
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            <span>Checking with AI…</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3 h-3" />
+                            <span>Verify &amp; Extract</span>
+                          </>
+                        )}
                       </button>
                     )}
                     <button
@@ -931,6 +983,13 @@ Requirements:
                   </div>
                 </div>
 
+                {isParsingPost && (
+                  <div className="p-2.5 rounded-xl bg-zinc-100 border border-zinc-300 text-zinc-800 text-xs flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-zinc-900 shrink-0" />
+                    <span>Parsing &amp; verifying role, company, contacts, and opening hook with AI…</span>
+                  </div>
+                )}
+
                 {fetchWarning && (
                   <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
@@ -940,10 +999,11 @@ Requirements:
 
                 <textarea
                   rows={5}
+                  disabled={isParsingPost}
                   placeholder="Paste a hiring post link (https://...), raw hiring post (with email/phone), or full job description..."
                   value={jobDescription}
                   onChange={(e) => setJobDescription(e.target.value)}
-                  className="w-full bg-zinc-50 border border-zinc-300 rounded-xl p-3 text-xs sm:text-sm text-zinc-900 placeholder-zinc-400 focus:bg-white focus:outline-none focus:border-zinc-900 font-mono resize-y"
+                  className="w-full bg-zinc-50 border border-zinc-300 rounded-xl p-3 text-xs sm:text-sm text-zinc-900 placeholder-zinc-400 focus:bg-white focus:outline-none focus:border-zinc-900 font-mono resize-y disabled:opacity-60"
                 />
               </div>
 
