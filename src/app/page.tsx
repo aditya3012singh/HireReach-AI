@@ -31,6 +31,9 @@ import {
   Search,
   ChevronDown,
   ChevronUp,
+  Phone,
+  MessageCircle,
+  AlertTriangle,
 } from 'lucide-react';
 
 export default function HomePage() {
@@ -87,6 +90,9 @@ export default function HomePage() {
   const [emailResult, setEmailResult] = useState<GenerateEmailResponse | null>(null);
   const [tailorResult, setTailorResult] = useState<TailorLatexResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const [fetchWarning, setFetchWarning] = useState('');
+  const [extractedPhones, setExtractedPhones] = useState<string[]>([]);
+  const [isParsingPost, setIsParsingPost] = useState(false);
 
   // Applications Tracker & Auth
   const [applications, setApplications] = useState<ApplicationLog[]>([]);
@@ -403,6 +409,45 @@ export default function HomePage() {
     }
   };
 
+  const parseStudioInput = async (): Promise<ParsedHiringPost | null> => {
+    if (!jobDescription.trim()) return null;
+    setIsParsingPost(true);
+    setErrorMessage('');
+    setFetchWarning('');
+    try {
+      const res = await fetch('/api/parse-post', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          postText: jobDescription.trim(),
+          authorName: recipientName.trim(),
+          apiKey: settings.apiKey.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to extract from link/post');
+      const parsed = data as ParsedHiringPost;
+      setMode(parsed.recommendedMode);
+      if (parsed.jobTitle) setJobTitle(parsed.jobTitle);
+      if (parsed.companyName) setCompanyName(parsed.companyName);
+      if (parsed.recipientName) setRecipientName(parsed.recipientName);
+      if (parsed.recipientEmail) setRecipientEmail(parsed.recipientEmail);
+      if (parsed.connectionContext) {
+        setConnectionContext(parsed.connectionContext);
+        setShowContextInput(true);
+      }
+      if (parsed.jobDescription) setJobDescription(parsed.jobDescription);
+      setExtractedPhones(parsed.extractedPhones || []);
+      setFetchWarning(parsed.fetchWarning || '');
+      return parsed;
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to extract from link/post');
+      return null;
+    } finally {
+      setIsParsingPost(false);
+    }
+  };
+
   const runGenerateAll = async (override?: {
     mode?: OutreachMode;
     jobTitle?: string;
@@ -413,14 +458,30 @@ export default function HomePage() {
     connectionContext?: string;
   }) => {
     setErrorMessage('');
-    const targetTitle = (override?.jobTitle ?? jobTitle).trim();
-    const targetCompany = (override?.companyName ?? companyName).trim();
-    const targetJD = (override?.jobDescription ?? jobDescription).trim();
-    const targetMode = override?.mode ?? mode;
+    let targetTitle = (override?.jobTitle ?? jobTitle).trim();
+    let targetCompany = (override?.companyName ?? companyName).trim();
+    let targetJD = (override?.jobDescription ?? jobDescription).trim();
+    let targetMode = override?.mode ?? mode;
+    let targetRecipient = (override?.recipientName ?? recipientName).trim();
+    let targetEmail = (override?.recipientEmail ?? recipientEmail).trim();
+    let targetContext = (override?.connectionContext ?? connectionContext).trim();
 
     if (!targetTitle && !targetJD) {
       setErrorMessage('Please provide either a Job Title or Job Description.');
       return;
+    }
+
+    // If user pasted a single URL straight into the JD box and clicked Tailor & Draft Email, resolve it first
+    if (!override && /^https?:\/\/\S+$/i.test(targetJD)) {
+      const parsed = await parseStudioInput();
+      if (!parsed) return;
+      targetMode = parsed.recommendedMode;
+      targetTitle = parsed.jobTitle || targetTitle;
+      targetCompany = parsed.companyName || targetCompany;
+      targetRecipient = parsed.recipientName || targetRecipient;
+      targetEmail = parsed.recipientEmail || targetEmail;
+      targetContext = parsed.connectionContext || targetContext;
+      targetJD = parsed.jobDescription || targetJD;
     }
 
     setIsGenerating(true);
@@ -433,10 +494,10 @@ export default function HomePage() {
           tone,
           companyName: targetCompany,
           jobTitle: targetTitle,
-          recipientName: (override?.recipientName ?? recipientName).trim(),
-          recipientEmail: (override?.recipientEmail ?? recipientEmail).trim(),
+          recipientName: targetRecipient,
+          recipientEmail: targetEmail,
           recipientRole: recipientRole.trim(),
-          connectionContext: (override?.connectionContext ?? connectionContext).trim(),
+          connectionContext: targetContext,
           jobDescription: targetJD,
           resumeText: resumeText.trim(),
           senderName: senderName.trim(),
@@ -509,6 +570,8 @@ Requirements:
     setRecipientEmail(parsed.recipientEmail);
     setConnectionContext(parsed.connectionContext);
     setJobDescription(parsed.jobDescription);
+    setExtractedPhones(parsed.extractedPhones || []);
+    setFetchWarning(parsed.fetchWarning || '');
     setActiveTab('studio');
     runGenerateAll({
       mode: parsed.recommendedMode,
@@ -689,7 +752,7 @@ Requirements:
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-xs font-medium text-zinc-700 mb-1">
-                      Job Title <span className="text-rose-600">*</span>
+                      Job Title <span className="text-zinc-400 font-normal">(or auto-detected from link/post)</span>
                     </label>
                     <input
                       type="text"
@@ -697,7 +760,7 @@ Requirements:
                       value={jobTitle}
                       onChange={(e) => setJobTitle(e.target.value)}
                       className="w-full bg-white border border-zinc-300 rounded-xl px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-zinc-900"
-                      required
+                      required={!jobDescription.trim()}
                     />
                   </div>
 
@@ -771,15 +834,61 @@ Requirements:
                     />
                   </div>
                 )}
+
+                {extractedPhones.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="text-[11px] font-medium text-zinc-500">
+                      Detected Phone{extractedPhones.length > 1 ? 's' : ''}:
+                    </span>
+                    {extractedPhones.map((phone) => {
+                      const digits = phone.replace(/[^\d]/g, '');
+                      const waDigits = digits.length === 10 ? `91${digits}` : digits;
+                      return (
+                        <div
+                          key={phone}
+                          className="inline-flex items-center gap-1.5 bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1 text-xs"
+                        >
+                          <span className="font-mono text-zinc-800">{phone}</span>
+                          <a
+                            href={`tel:${phone.replace(/[^\d+]/g, '')}`}
+                            className="text-[11px] text-zinc-600 hover:text-zinc-900 flex items-center gap-0.5 pl-1 border-l border-zinc-200"
+                            title="Call"
+                          >
+                            <Phone className="w-3 h-3" /> Call
+                          </a>
+                          <a
+                            href={`https://wa.me/${waDigits}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] text-emerald-700 hover:text-emerald-900 flex items-center gap-0.5 pl-1 border-l border-zinc-200 font-medium"
+                            title="Open in WhatsApp"
+                          >
+                            <MessageCircle className="w-3 h-3" /> WhatsApp
+                          </a>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Section 3: Job Description */}
               <div className="p-4 sm:p-6 space-y-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-zinc-900 uppercase tracking-wider">
-                    3. Job Description / Hiring Post
+                    3. Job Description / Hiring Link or Post
                   </span>
                   <div className="flex items-center gap-3">
+                    {jobDescription.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => parseStudioInput()}
+                        disabled={isParsingPost}
+                        className="text-xs font-medium text-zinc-700 hover:text-zinc-950 underline transition disabled:opacity-50"
+                      >
+                        {isParsingPost ? 'Extracting...' : 'Extract from Link / Post'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={handleLoadSample}
@@ -790,7 +899,11 @@ Requirements:
                     {jobDescription && (
                       <button
                         type="button"
-                        onClick={() => setJobDescription('')}
+                        onClick={() => {
+                          setJobDescription('');
+                          setFetchWarning('');
+                          setExtractedPhones([]);
+                        }}
                         className="text-xs text-zinc-500 hover:text-rose-600 flex items-center gap-1 transition"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> Clear
@@ -799,9 +912,16 @@ Requirements:
                   </div>
                 </div>
 
+                {fetchWarning && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                    <span>{fetchWarning}</span>
+                  </div>
+                )}
+
                 <textarea
                   rows={5}
-                  placeholder="Paste the job description or hiring post text here..."
+                  placeholder="Paste a hiring post link (https://...), raw hiring post (with email/phone), or full job description..."
                   value={jobDescription}
                   onChange={(e) => setJobDescription(e.target.value)}
                   className="w-full bg-zinc-50 border border-zinc-300 rounded-xl p-3 text-xs sm:text-sm text-zinc-900 placeholder-zinc-400 focus:bg-white focus:outline-none focus:border-zinc-900 font-mono resize-y"
@@ -931,13 +1051,13 @@ Requirements:
 
                 <button
                   type="submit"
-                  disabled={isGenerating || isTailoring}
+                  disabled={isGenerating || isTailoring || isParsingPost}
                   className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs transition disabled:opacity-50"
                 >
-                  {isGenerating || isTailoring ? (
+                  {isGenerating || isTailoring || isParsingPost ? (
                     <>
                       <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      <span>Preparing...</span>
+                      <span>{isParsingPost ? 'Extracting...' : 'Preparing...'}</span>
                     </>
                   ) : (
                     <>

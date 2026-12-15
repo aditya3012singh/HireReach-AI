@@ -121,6 +121,9 @@ export interface ParsedHiringPost {
   connectionContext: string;
   jobDescription: string;
   extractedEmails: string[];
+  extractedPhones: string[];
   extractedLinks: string[];
+  sourceUrl?: string;
+  fetchWarning?: string;
   usedFallback?: boolean;
 }

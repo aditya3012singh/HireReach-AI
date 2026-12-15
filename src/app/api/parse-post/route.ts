@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
     const postText = typeof body.postText === 'string' ? body.postText.trim() : '';
     if (!postText) {
       return NextResponse.json(
-        { error: 'Please paste the LinkedIn / X hiring post text.' },
+        { error: 'Please paste a hiring post link (URL) or post text.' },
         { status: 400 }
       );
     }

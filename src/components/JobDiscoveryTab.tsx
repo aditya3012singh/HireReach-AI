@@ -181,10 +181,10 @@ export function JobDiscoveryTab({
           <div>
             <h2 className="text-base sm:text-lg font-bold text-zinc-900 flex items-center gap-2">
               <MessageSquareText className="w-5 h-5 text-zinc-800" />
-              LinkedIn / X Hiring Post Parser
+              Hiring Post & Link Parser (URL or Text)
             </h2>
             <p className="text-xs text-zinc-500 mt-0.5">
-              Founders & recruiters often share raw hiring posts instead of formal job listings. Paste any post here to extract their email, company, role, tailor <code className="text-zinc-800 bg-zinc-100 px-1 rounded">resume.tex</code>, and draft a reply automatically.
+              Paste a hiring link (career page, Greenhouse, Lever, X, or public LinkedIn post) or raw post text to extract emails, phone numbers, company, role, tailor <code className="text-zinc-800 bg-zinc-100 px-1 rounded">resume.tex</code>, and draft your outreach.
             </p>
           </div>
         </div>
@@ -221,7 +221,7 @@ export function JobDiscoveryTab({
 
           <textarea
             rows={4}
-            placeholder='Paste the LinkedIn / X post text here (e.g. "Hiring a Node.js + React intern at Acme! Email me at founder@acme.io...")'
+            placeholder='Paste a hiring link (https://...) or post text (e.g. "Hiring a Node.js + React intern at Acme! Email founder@acme.io or WhatsApp +91 9876543210")'
             value={postText}
             onChange={(e) => setPostText(e.target.value)}
             className="w-full bg-zinc-50 border border-zinc-300 rounded-xl p-3 text-xs text-zinc-900 placeholder-zinc-400 focus:bg-white focus:outline-none focus:border-zinc-900 resize-y"
