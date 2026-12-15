@@ -1,0 +1,212 @@
+\documentclass[a4paper,10.5pt]{article}
+
+% =========================================================
+% FONTS & ATS OPTIMIZATION
+% =========================================================
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{inter}
+\renewcommand{\familydefault}{\sfdefault}
+
+% =========================================================
+% PACKAGES
+% =========================================================
+\usepackage{url}
+\usepackage{fontawesome5}
+\usepackage{parskip}
+\usepackage[usenames,dvipsnames]{xcolor}
+\usepackage[
+    left=0.45in,
+    right=0.45in,
+    top=0.28in,
+    bottom=0.28in
+]{geometry}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{hyperref}
+
+% =========================================================
+% COLORS & LINKS
+% =========================================================
+\definecolor{linkcolour}{rgb}{0,0.2,0.6}
+\definecolor{sectionblue}{RGB}{70,100,140}
+
+\hypersetup{
+    colorlinks=true,
+    breaklinks=true,
+    urlcolor=linkcolour,
+    linkcolor=linkcolour
+}
+
+% =========================================================
+% SECTION STYLING
+% =========================================================
+\titleformat{\section}
+    {\large\bfseries\color{sectionblue}}
+    {}{0em}{}
+    [\vspace{1pt}\titlerule]
+
+\titlespacing*{\section}
+    {0pt}
+    {6pt}
+    {4pt}
+
+% =========================================================
+% LIST STYLING
+% =========================================================
+\setlist[itemize]{
+    leftmargin=1.15em,
+    label=\textbullet,
+    itemsep=1.5pt,
+    topsep=1.5pt,
+    parsep=0pt,
+    partopsep=0pt
+}
+
+% =========================================================
+% GLOBAL PARAGRAPH / LINE SPACING
+% =========================================================
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+
+% =========================================================
+% DOCUMENT
+% =========================================================
+\begin{document}
+\pagestyle{empty}
+
+% =========================================================
+% HEADER
+% =========================================================
+\begin{center}
+    {\Huge \textbf{Aditya Singh}}\\[3pt]
+    \small
+    \faEnvelope\ 
+    \href{mailto:aditya3012singh@gmail.com}{aditya3012singh@gmail.com}
+    \ $|$ \
+    \faPhone\ +91 7905361332
+    \ $|$ \
+    \faLinkedin\ 
+    \href{https://www.linkedin.com/in/aditya-singh-8b8045345/}{LinkedIn}
+    \ $|$ \
+    \faGithub\ 
+    \href{https://github.com/aditya3012singh}{GitHub}
+\end{center}
+
+% =========================================================
+% PROJECTS
+% =========================================================
+\section{Projects}
+\vspace{2pt}
+
+\textbf{ChallengX -- Real-Time Competitive Coding Platform}
+\hfill
+\textit{Jan 2026 -- Present}
+\hfill
+\faGlobe\ \href{https://challengx.in}{Live}
+\hspace{7pt}
+
+\begin{itemize}
+    \item Built a full-stack competitive coding platform with \textbf{React, Node.js, 1v1/team battles, matchmaking, ELO ratings, spectator mode, and live match synchronization}.
+    \item Designed a distributed \textbf{online judge} using \textbf{BullMQ, Redis, gRPC, and isolated Docker containers} for asynchronous, multi-language code execution.
+    \item Engineered real-time communication using \textbf{Socket.IO, Redis Pub/Sub, and asynchronous event processing} for low-latency match and result updates.
+    \item Implemented production observability with \textbf{trace propagation, structured logging} for monitoring latency and system health.
+\end{itemize}
+
+\vspace{2pt}
+
+\textbf{Enterprise Payment Engine}
+\hfill
+\textit{Aug 2026}
+\hfill
+\faGithub\ \href{https://github.com/aditya3012singh/Payment-Infrastructure}{GitHub}
+
+\begin{itemize}
+    \item Designed a financial transaction engine using \textbf{Typescript, Nodejs, PostgreSQL, and double-entry ledger accounting} to maintain consistent account balances.
+    \item Implemented \textbf{Transactional Outbox, idempotency, and Redis distributed locking} for reliable event delivery and duplicate-safe transaction processing.
+    \item Built asynchronous \textbf{Kafka workers with retries, exponential backoff, DLQs, and reconciliation jobs} for resilient payment processing and failure recovery.
+\end{itemize}
+
+\vspace{2pt}
+
+\textbf{Create Base Backend -- Production Backend Scaffolding CLI}
+\hfill
+\textit{Jul 2026}
+\hfill
+\faGithub\ \href{https://github.com/aditya3012singh/create-base-backend}{GitHub}
+
+\begin{itemize}
+    \item Developed and published \textbf{@aditya3012singh/create-base-backend}, an interactive NPM CLI that scaffolds production-ready Node.js/Express backends with \texttt{npx @aditya3012singh/create-base-backend}.
+    \item Built customizable architecture selection for \textbf{JavaScript/TypeScript}, \textbf{PostgreSQL + Prisma} or \textbf{MongoDB + Mongoose}, and \textbf{Redis Pub/Sub, RabbitMQ, or Apache Kafka}, automatically pruning unused dependencies and configurations.
+    \item Built reusable production infrastructure including \textbf{JWT/OAuth authentication, rate limiting, Redis caching, BullMQ workers, structured logging, request tracing, Prometheus metrics, health checks, and automated tests}.
+    \item Abstracted event publishing and subscription behind a \textbf{unified event-bus interface}, allowing applications to switch between Redis, RabbitMQ, and Kafka without changing business logic.
+\end{itemize}
+
+% =========================================================
+% EXPERIENCE
+% =========================================================
+\section{Experience}
+\vspace{2pt}
+
+\textbf{Software Development Engineer Intern} $|$ \textit{CreditSea (FinTech)}
+\hfill
+\textit{Jun 2026 -- Present}
+
+\begin{itemize}
+    \item Developed reusable \textbf{React components} and integrated REST APIs across loan-management workflows, improving application data flow and reducing redundant requests.
+    \item Optimized frontend state and server data using \textbf{Redux Toolkit and React Query}, implementing caching, request deduplication, and asynchronous API workflows.
+    \item Debugged end-to-end \textbf{frontend--backend integration} issues, collaborating with backend engineers to improve service reliability and application performance.
+\end{itemize}
+
+\vspace{2pt}
+
+\textbf{Backend Engineer Intern} $|$ \textit{LifeSet (Startup)}
+\hfill
+\textit{Feb 2026 -- May 2026}
+
+\begin{itemize}
+    \item Reduced high-traffic API response times from \textbf{4--5s to under 200ms} through PostgreSQL query optimization, indexing, and Redis caching.
+    \item Implemented \textbf{CI/CD pipelines} using GitHub Actions for automated testing, build validation, and deployment.
+    \item Built reusable \textbf{React.js} components and integrated backend REST APIs for dynamic data rendering, form handling, and state management.
+\end{itemize}
+
+% =========================================================
+% TECHNICAL SKILLS
+% =========================================================
+\section{Technical Skills}
+\vspace{2pt}
+
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\textbf{Languages:} & JavaScript, TypeScript, SQL \\
+\vspace{1pt}
+\textbf{Frontend:} & React.js, Next.js, Tailwind CSS, Redux Toolkit, React Query, REST API Integration \\
+\vspace{1pt}
+\textbf{Backend:} & Node.js, Express.js, Microservices, REST APIs, gRPC \\
+\vspace{1pt}
+\textbf{Databases:} & PostgreSQL, Redis, Prisma \\
+\vspace{1pt}
+\textbf{Messaging:} & Kafka, RabbitMQ, Redis Pub/Sub, BullMQ \\
+\vspace{1pt}
+\textbf{Systems:} & Event-Driven Architecture, Idempotency, Transactional Outbox, Distributed Locking, Async Processing \\
+\vspace{1pt}
+\textbf{DevOps:} & Docker, GitHub Actions, Git, AWS (EC2, S3) \\
+\end{tabularx}
+
+% =========================================================
+% EDUCATION
+% =========================================================
+\section{Education}
+\vspace{2pt}
+
+\begin{tabularx}{\linewidth}{@{}X r@{}}
+\textbf{B.Tech, Computer Science and Engineering}
+&
+\textit{Expected May 2028}
+\\
+\textit{KIET Group of Institutions, Ghaziabad}
+&
+\textbf{GPA: 7.83 / 10.0}
+\end{tabularx}
+
+\end{document}

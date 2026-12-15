@@ -1,68 +1,972 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  OutreachMode,
+  EmailTone,
+  GenerateEmailResponse,
+  TailorLatexResponse,
+  ApplicationLog,
+  ApplicationStatus,
+  DiscoveredJob,
+  ParsedHiringPost,
+  FindEmailResponse,
+} from '@/types';
+import { Header, ActiveTab } from '@/components/Header';
+import { OutreachModeSelector } from '@/components/OutreachModeSelector';
+import { ApiKeyModal, AutomationSettings } from '@/components/ApiKeyModal';
+import { EmailFinderWidget } from '@/components/EmailFinderWidget';
+import { UnifiedOutputPanel } from '@/components/UnifiedOutputPanel';
+import { JobDiscoveryTab } from '@/components/JobDiscoveryTab';
+import { MasterResumeTab } from '@/components/MasterResumeTab';
+import { ApplicationsTrackerTab } from '@/components/ApplicationsTrackerTab';
+import { AuthGate } from '@/components/AuthGate';
+import {
+  Sparkles,
+  Upload,
+  ArrowRight,
+  CheckCircle,
+  Trash2,
+  FileCode2,
+  Search,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
+
+export default function HomePage() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('studio');
+
+  // Outreach options
+  const [mode, setMode] = useState<OutreachMode>('recruiter');
+  const [tone, setTone] = useState<EmailTone>('concise');
+
+  // Target & Recruiter Info
+  const [companyName, setCompanyName] = useState('');
+  const [jobTitle, setJobTitle] = useState('');
+  const [recipientName, setRecipientName] = useState('');
+  const [recipientEmail, setRecipientEmail] = useState('');
+  const [recipientRole] = useState('');
+  const [connectionContext, setConnectionContext] = useState('');
+
+  // Job Description
+  const [jobDescription, setJobDescription] = useState('');
+
+  // Candidate Info & Master LaTeX Resume
+  const [senderName, setSenderName] = useState('Aditya Singh');
+  const [senderEmail, setSenderEmail] = useState('aditya3012singh@gmail.com');
+  const [resumeText, setResumeText] = useState('');
+  const [resumeFileName, setResumeFileName] = useState('resume.tex');
+  const [isParsingResume, setIsParsingResume] = useState(false);
+
+  const [masterTex, setMasterTex] = useState('');
+  const [masterPdfName, setMasterPdfName] = useState<string | null>(null);
+  const [masterPdfUrl, setMasterPdfUrl] = useState<string | null>(null);
+  const [localCompiler, setLocalCompiler] = useState<string | null>(null);
+  const [autoTailorLatex, setAutoTailorLatex] = useState(true);
+
+  // Progressive disclosure toggles to keep UI calm
+  const [showEmailFinder, setShowEmailFinder] = useState(false);
+  const [showResumeDetails, setShowResumeDetails] = useState(false);
+  const [showContextInput, setShowContextInput] = useState(false);
+  const [autoEmailFinderResult, setAutoEmailFinderResult] = useState<FindEmailResponse | null>(null);
+
+  // Settings & Server status
+  const [settings, setSettings] = useState<AutomationSettings>({
+    apiKey: '',
+    gmailUser: '',
+    gmailAppPassword: '',
+    hunterApiKey: '',
+  });
+  const [serverGmailConfigured, setServerGmailConfigured] = useState(false);
+  const [serverGmailUser, setServerGmailUser] = useState('');
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+
+  // Results & Loading
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isTailoring, setIsTailoring] = useState(false);
+  const [emailResult, setEmailResult] = useState<GenerateEmailResponse | null>(null);
+  const [tailorResult, setTailorResult] = useState<TailorLatexResponse | null>(null);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  // Applications Tracker & Auth
+  const [applications, setApplications] = useState<ApplicationLog[]>([]);
+  const [authStatus, setAuthStatus] = useState<'checking' | 'locked' | 'unlocked'>('checking');
+  const [authRequired, setAuthRequired] = useState(false);
+
+  const loadApplications = useCallback(async () => {
+    try {
+      const res = await fetch('/api/applications');
+      const data = await res.json();
+      if (res.ok) setApplications(data.applications || []);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Check auth status on mount
+  useEffect(() => {
+    fetch('/api/auth')
+      .then((r) => r.json())
+      .then((data) => {
+        setAuthRequired(Boolean(data.authRequired));
+        setAuthStatus(data.authRequired && !data.authenticated ? 'locked' : 'unlocked');
+      })
+      .catch(() => {
+        setAuthStatus('unlocked');
+      });
+  }, []);
+
+  // Load saved settings, master resume.tex, Gmail status, tracker, and optional Chrome extension intake once unlocked
+  useEffect(() => {
+    if (authStatus !== 'unlocked') return;
+
+    let localApiKey = '';
+    let localHunterKey = '';
+    let parsedFromStorage: AutomationSettings | null = null;
+    try {
+      const savedApiKey = localStorage.getItem('hire_reach_gemini_key') || '';
+      const savedRaw = localStorage.getItem('hire_reach_settings');
+      if (savedRaw) {
+        const parsed = JSON.parse(savedRaw) as Partial<AutomationSettings>;
+        localApiKey = parsed.apiKey || savedApiKey;
+        localHunterKey = parsed.hunterApiKey || '';
+        parsedFromStorage = {
+          apiKey: localApiKey,
+          gmailUser: parsed.gmailUser || '',
+          gmailAppPassword: parsed.gmailAppPassword || '',
+          hunterApiKey: localHunterKey,
+        };
+      } else if (savedApiKey) {
+        localApiKey = savedApiKey;
+        parsedFromStorage = {
+          apiKey: savedApiKey,
+          gmailUser: '',
+          gmailAppPassword: '',
+          hunterApiKey: '',
+        };
+      }
+    } catch {
+      // ignore
+    }
+
+    if (parsedFromStorage) {
+      const nextSettings = parsedFromStorage;
+      Promise.resolve().then(() => {
+        setSettings(nextSettings);
+      });
+    }
+
+    fetch('/api/resume')
+      .then((r) => r.json())
+      .then(async (data) => {
+        const loadedMasterTex: string = data.masterTex || '';
+        const loadedPlainText: string = data.profile?.plainText || '';
+        const loadedName: string = data.profile?.name || 'Aditya Singh';
+        const loadedEmail: string = data.profile?.email || 'aditya3012singh@gmail.com';
+
+        if (loadedMasterTex) {
+          setMasterTex(loadedMasterTex);
+          if (loadedPlainText) setResumeText(loadedPlainText);
+          setSenderName(loadedName);
+          setSenderEmail(loadedEmail);
+          setResumeFileName('resume.tex (Master)');
+        }
+        if (data.masterPdfName) setMasterPdfName(data.masterPdfName);
+        if (data.masterPdfUrl) setMasterPdfUrl(data.masterPdfUrl);
+        if (data.localCompiler) setLocalCompiler(data.localCompiler);
+
+        const intakeId = new URLSearchParams(window.location.search).get('intake');
+        if (!intakeId) return;
+
+        window.history.replaceState({}, '', '/');
+        try {
+          const intakeRes = await fetch(`/api/extension-intake?id=${encodeURIComponent(intakeId)}`);
+          if (!intakeRes.ok) return;
+          const intake = await intakeRes.json();
+
+          let targetMode: OutreachMode = 'recruiter';
+          let targetTitle = intake.jobTitle || '';
+          let targetCompany = intake.companyName || '';
+          let targetRecipient = intake.recruiterName || intake.authorName || '';
+          let targetEmail = '';
+          let targetContext = intake.justApplied
+            ? `Just applied for the ${targetTitle || 'open'} position on LinkedIn`
+            : '';
+          let targetJD = intake.text || '';
+
+          if (intake.kind === 'post') {
+            const parseRes = await fetch('/api/parse-post', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                postText: intake.text,
+                authorName: intake.authorName,
+                apiKey: localApiKey,
+              }),
+            });
+            if (parseRes.ok) {
+              const parsed = (await parseRes.json()) as ParsedHiringPost;
+              targetMode = parsed.recommendedMode;
+              targetTitle = parsed.jobTitle;
+              targetCompany = parsed.companyName;
+              targetRecipient = parsed.recipientName;
+              targetEmail = parsed.recipientEmail;
+              targetContext = parsed.connectionContext;
+              targetJD = parsed.jobDescription;
+            }
+          }
+
+          setActiveTab('studio');
+          setMode(targetMode);
+          setJobTitle(targetTitle);
+          setCompanyName(targetCompany);
+          setRecipientName(targetRecipient);
+          setRecipientEmail(targetEmail);
+          setConnectionContext(targetContext);
+          if (targetContext) setShowContextInput(true);
+          setJobDescription(targetJD);
+
+          setIsGenerating(true);
+          setIsTailoring(Boolean(loadedMasterTex));
+
+          // Run email lookup automatically if we have company name and no email yet
+          const findEmailReq =
+            !targetEmail && targetCompany
+              ? fetch('/api/find-email', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    companyName: targetCompany,
+                    recipientName: targetRecipient,
+                    hunterApiKey: localHunterKey,
+                  }),
+                }).then((r) => (r.ok ? (r.json() as Promise<FindEmailResponse>) : null))
+              : Promise.resolve(null);
+
+          const findEmailOut = await findEmailReq;
+          if (findEmailOut) {
+            setAutoEmailFinderResult(findEmailOut);
+            setShowEmailFinder(true);
+            const verified = findEmailOut.candidates.find(
+              (c) => c.confidence === 'high' || c.confidence === 'medium'
+            );
+            if (verified) {
+              targetEmail = verified.email;
+              setRecipientEmail(verified.email);
+            }
+          }
+
+          const emailReq = fetch('/api/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mode: targetMode,
+              tone: 'concise',
+              companyName: targetCompany,
+              jobTitle: targetTitle,
+              recipientName: targetRecipient,
+              recipientEmail: targetEmail,
+              connectionContext: targetContext,
+              jobDescription: targetJD,
+              resumeText: loadedPlainText,
+              senderName: loadedName,
+              senderEmail: loadedEmail,
+              apiKey: localApiKey,
+            }),
+          }).then((r) => (r.ok ? r.json() : null));
+
+          const tailorReq = loadedMasterTex
+            ? fetch('/api/resume', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'tailor',
+                  masterTex: loadedMasterTex,
+                  jobTitle: targetTitle,
+                  companyName: targetCompany,
+                  jobDescription: targetJD,
+                  apiKey: localApiKey,
+                  compilePdf: true,
+                }),
+              }).then((r) => (r.ok ? r.json() : null))
+            : Promise.resolve(null);
+
+          const [emailOut, tailorOut] = await Promise.all([emailReq, tailorReq]);
+          if (emailOut) setEmailResult(emailOut);
+          if (tailorOut) setTailorResult(tailorOut);
+        } catch (err) {
+          console.error('Failed to process extension intake:', err);
+        } finally {
+          setIsGenerating(false);
+          setIsTailoring(false);
+        }
+      })
+      .catch(() => {});
+
+    fetch('/api/send-email')
+      .then((r) => r.json())
+      .then((data) => {
+        setServerGmailConfigured(Boolean(data.configured));
+        setServerGmailUser(data.gmailUser || '');
+      })
+      .catch(() => {});
+
+    fetch('/api/applications')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.applications) setApplications(data.applications);
+      })
+      .catch(() => {});
+  }, [authStatus]);
+
+  const handleSaveSettings = (next: AutomationSettings) => {
+    setSettings(next);
+    try {
+      localStorage.setItem('hire_reach_settings', JSON.stringify(next));
+      if (next.apiKey) {
+        localStorage.setItem('hire_reach_gemini_key', next.apiKey);
+      } else {
+        localStorage.removeItem('hire_reach_gemini_key');
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSaveMasterTex = async (nextTex: string) => {
+    const res = await fetch('/api/resume', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'save-master', masterTex: nextTex }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to save resume.tex');
+    setMasterTex(nextTex);
+    if (data.profile?.plainText) setResumeText(data.profile.plainText);
+    if (data.profile?.name) setSenderName(data.profile.name);
+    if (data.profile?.email) setSenderEmail(data.profile.email);
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsParsingResume(true);
+    setErrorMessage('');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/parse-resume', { method: 'POST', body: formData });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to parse resume');
+      setResumeText(data.text);
+      setResumeFileName(data.fileName);
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Error reading resume file');
+    } finally {
+      setIsParsingResume(false);
+    }
+  };
+
+  const runTailorLatex = async (override?: {
+    jobTitle?: string;
+    companyName?: string;
+    jobDescription?: string;
+  }) => {
+    setIsTailoring(true);
+    try {
+      const res = await fetch('/api/resume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'tailor',
+          masterTex,
+          jobTitle: (override?.jobTitle ?? jobTitle).trim(),
+          companyName: (override?.companyName ?? companyName).trim(),
+          jobDescription: (override?.jobDescription ?? jobDescription).trim(),
+          apiKey: settings.apiKey.trim(),
+          compilePdf: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to tailor LaTeX resume');
+      setTailorResult(data);
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to tailor resume.tex');
+    } finally {
+      setIsTailoring(false);
+    }
+  };
+
+  const runGenerateAll = async (override?: {
+    mode?: OutreachMode;
+    jobTitle?: string;
+    companyName?: string;
+    jobDescription?: string;
+    recipientName?: string;
+    recipientEmail?: string;
+    connectionContext?: string;
+  }) => {
+    setErrorMessage('');
+    const targetTitle = (override?.jobTitle ?? jobTitle).trim();
+    const targetCompany = (override?.companyName ?? companyName).trim();
+    const targetJD = (override?.jobDescription ?? jobDescription).trim();
+    const targetMode = override?.mode ?? mode;
+
+    if (!targetTitle && !targetJD) {
+      setErrorMessage('Please provide either a Job Title or Job Description.');
+      return;
+    }
+
+    setIsGenerating(true);
+    try {
+      const emailPromise = fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: targetMode,
+          tone,
+          companyName: targetCompany,
+          jobTitle: targetTitle,
+          recipientName: (override?.recipientName ?? recipientName).trim(),
+          recipientEmail: (override?.recipientEmail ?? recipientEmail).trim(),
+          recipientRole: recipientRole.trim(),
+          connectionContext: (override?.connectionContext ?? connectionContext).trim(),
+          jobDescription: targetJD,
+          resumeText: resumeText.trim(),
+          senderName: senderName.trim(),
+          senderEmail: senderEmail.trim(),
+          apiKey: settings.apiKey.trim(),
+        }),
+      }).then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to generate email');
+        return data as GenerateEmailResponse;
+      });
+
+      const tailorPromise =
+        autoTailorLatex && masterTex
+          ? runTailorLatex({
+              jobTitle: targetTitle,
+              companyName: targetCompany,
+              jobDescription: targetJD,
+            })
+          : Promise.resolve();
+
+      const [generated] = await Promise.all([emailPromise, tailorPromise]);
+      setEmailResult(generated);
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Error generating outreach');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleLoadSample = () => {
+    setCompanyName('Stripe');
+    setJobTitle('Backend Software Engineer Intern');
+    setRecipientName('Sarah Jenkins');
+    setRecipientEmail('');
+    setConnectionContext('');
+    setJobDescription(
+      `About the Role:
+Join Stripe's Core Payments Infrastructure team to build reliable, low-latency distributed systems.
+Requirements:
+- Strong experience with TypeScript, Node.js, PostgreSQL, and Redis.
+- Familiarity with event-driven architecture (Kafka, RabbitMQ, or BullMQ), idempotency, and distributed locking.
+- Experience optimizing API latency, building React frontends, and Docker/CI-CD workflows.`
+    );
+  };
+
+  const handleAutoPrepareJob = (job: DiscoveredJob) => {
+    setMode('recruiter');
+    setJobTitle(job.title);
+    setCompanyName(job.company);
+    setJobDescription(job.description);
+    setRecipientName('');
+    setRecipientEmail('');
+    setActiveTab('studio');
+    runGenerateAll({
+      mode: 'recruiter',
+      jobTitle: job.title,
+      companyName: job.company,
+      jobDescription: job.description,
+      recipientName: '',
+      recipientEmail: '',
+    });
+  };
+
+  const handleAutoPrepareParsedPost = (parsed: ParsedHiringPost) => {
+    setMode(parsed.recommendedMode);
+    setJobTitle(parsed.jobTitle);
+    setCompanyName(parsed.companyName);
+    setRecipientName(parsed.recipientName);
+    setRecipientEmail(parsed.recipientEmail);
+    setConnectionContext(parsed.connectionContext);
+    setJobDescription(parsed.jobDescription);
+    setActiveTab('studio');
+    runGenerateAll({
+      mode: parsed.recommendedMode,
+      jobTitle: parsed.jobTitle,
+      companyName: parsed.companyName,
+      jobDescription: parsed.jobDescription,
+      recipientName: parsed.recipientName,
+      recipientEmail: parsed.recipientEmail,
+      connectionContext: parsed.connectionContext,
+    });
+  };
+
+  const handleTriggerFollowUp = (app: ApplicationLog) => {
+    setMode('follow_up');
+    setCompanyName(app.companyName);
+    setJobTitle(app.jobTitle);
+    setRecipientName(app.recipientName);
+    setRecipientEmail(app.recipientEmail);
+    setActiveTab('studio');
+    runGenerateAll({
+      mode: 'follow_up',
+      jobTitle: app.jobTitle,
+      companyName: app.companyName,
+      recipientName: app.recipientName,
+      recipientEmail: app.recipientEmail,
+    });
+  };
+
+  const handleUpdateApplicationStatus = async (id: string, status: ApplicationStatus) => {
+    const res = await fetch('/api/applications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, status }),
+    });
+    const data = await res.json();
+    if (res.ok) setApplications(data.applications || []);
+  };
+
+  const handleDeleteApplication = async (id: string) => {
+    const res = await fetch(`/api/applications?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    const data = await res.json();
+    if (res.ok) setApplications(data.applications || []);
+  };
+
+  const gmailConfigured =
+    serverGmailConfigured || Boolean(settings.gmailUser && settings.gmailAppPassword);
+
+  const handleLock = async () => {
+    await fetch('/api/auth', { method: 'DELETE' }).catch(() => {});
+    setAuthStatus('locked');
+  };
+
+  if (authStatus === 'checking') {
+    return (
+      <div className="min-h-screen bg-[#fafafa] flex items-center justify-center text-xs text-zinc-500">
+        Loading HireReach AI...
+      </div>
+    );
+  }
+
+  if (authStatus === 'locked') {
+    return <AuthGate onUnlocked={() => setAuthStatus('unlocked')} />;
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+    <div className="min-h-screen bg-[#fafafa] text-zinc-900 flex flex-col font-sans">
+      <Header
+        activeTab={activeTab}
+        onChangeTab={setActiveTab}
+        apiKey={settings.apiKey}
+        gmailConfigured={gmailConfigured}
+        trackerCount={applications.length}
+        authRequired={authRequired}
+        onLock={handleLock}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+      />
+
+      <ApiKeyModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        settings={settings}
+        serverGmailConfigured={serverGmailConfigured}
+        serverGmailUser={serverGmailUser}
+        onSaveSettings={handleSaveSettings}
+      />
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-7">
+        {errorMessage && (
+          <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center justify-between">
+            <span>{errorMessage}</span>
+            <button
+              onClick={() => setErrorMessage('')}
+              className="text-xs text-rose-700 hover:text-rose-900 underline font-medium"
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'jobs' && (
+          <JobDiscoveryTab
+            apiKey={settings.apiKey}
+            onAutoPrepareJob={handleAutoPrepareJob}
+            onAutoPrepareParsedPost={handleAutoPrepareParsedPost}
+          />
+        )}
+
+        {activeTab === 'resume' && (
+          <MasterResumeTab
+            masterTex={masterTex}
+            masterPdfUrl={masterPdfUrl}
+            localCompiler={localCompiler}
+            onSaveMasterTex={handleSaveMasterTex}
+          />
+        )}
+
+        {activeTab === 'tracker' && (
+          <ApplicationsTrackerTab
+            applications={applications}
+            onUpdateStatus={handleUpdateApplicationStatus}
+            onDelete={handleDeleteApplication}
+            onTriggerFollowUp={handleTriggerFollowUp}
+          />
+        )}
+
+        {activeTab === 'studio' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-7 items-start">
+            {/* Left Unified Input Card (7 cols) */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                runGenerateAll();
+              }}
+              className="lg:col-span-7 min-w-0 bg-white border border-zinc-200 rounded-2xl shadow-xs divide-y divide-zinc-200"
             >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+              {/* Section 1: Outreach Intent */}
+              <div className="p-4 sm:p-6 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-zinc-900 uppercase tracking-wider">
+                    1. Outreach Intent
+                  </span>
+                  <span className="text-[11px] text-zinc-500 hidden sm:inline">
+                    Choose who you are writing to
+                  </span>
+                </div>
+                <OutreachModeSelector mode={mode} onChange={(m) => setMode(m)} />
+              </div>
+
+              {/* Section 2: Role, Company & Contact */}
+              <div className="p-4 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-zinc-900 uppercase tracking-wider">
+                    2. Role & Contact
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowEmailFinder(!showEmailFinder)}
+                      className="text-xs font-medium text-zinc-700 hover:text-zinc-950 flex items-center gap-1 transition"
+                    >
+                      <Search className="w-3 h-3" />
+                      <span>{showEmailFinder ? 'Hide Email Finder' : 'Find Email'}</span>
+                    </button>
+                    {mode !== 'referral' && (
+                      <button
+                        type="button"
+                        onClick={() => setShowContextInput(!showContextInput)}
+                        className="text-xs text-zinc-500 hover:text-zinc-900 transition"
+                      >
+                        {showContextInput ? 'Hide Context' : '+ Context'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Job Title <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Backend Engineer Intern"
+                      value={jobTitle}
+                      onChange={(e) => setJobTitle(e.target.value)}
+                      className="w-full bg-white border border-zinc-300 rounded-xl px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-zinc-900"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Company Name
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Stripe, Razorpay, Linear"
+                      value={companyName}
+                      onChange={(e) => setCompanyName(e.target.value)}
+                      className="w-full bg-white border border-zinc-300 rounded-xl px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-zinc-900"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      {mode === 'referral' ? 'Contact / Employee Name' : 'Recruiter Name'}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Sarah Jenkins"
+                      value={recipientName}
+                      onChange={(e) => setRecipientName(e.target.value)}
+                      className="w-full bg-white border border-zinc-300 rounded-xl px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-zinc-900"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Recipient Email
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="sarah@company.com"
+                      value={recipientEmail}
+                      onChange={(e) => setRecipientEmail(e.target.value)}
+                      className="w-full bg-white border border-zinc-300 rounded-xl px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-zinc-900"
+                    />
+                  </div>
+                </div>
+
+                {showEmailFinder && (
+                  <EmailFinderWidget
+                    companyName={companyName}
+                    recipientName={recipientName}
+                    hunterApiKey={settings.hunterApiKey}
+                    initialResult={autoEmailFinderResult}
+                    onSelectEmail={(email) => setRecipientEmail(email)}
+                  />
+                )}
+
+                {(mode === 'referral' || showContextInput || Boolean(connectionContext)) && (
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      {mode === 'referral'
+                        ? 'Mutual Connection / Hook'
+                        : 'Role ID / Hook (Optional)'}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder={
+                        mode === 'referral'
+                          ? 'e.g. Fellow KIET alumni, saw your post on distributed systems'
+                          : 'e.g. Requisition #REQ-4091, Saw your LinkedIn hiring post'
+                      }
+                      value={connectionContext}
+                      onChange={(e) => setConnectionContext(e.target.value)}
+                      className="w-full bg-white border border-zinc-300 rounded-xl px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-zinc-900"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Section 3: Job Description */}
+              <div className="p-4 sm:p-6 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-zinc-900 uppercase tracking-wider">
+                    3. Job Description / Hiring Post
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleLoadSample}
+                      className="text-xs text-zinc-500 hover:text-zinc-900 transition"
+                    >
+                      Load sample
+                    </button>
+                    {jobDescription && (
+                      <button
+                        type="button"
+                        onClick={() => setJobDescription('')}
+                        className="text-xs text-zinc-500 hover:text-rose-600 flex items-center gap-1 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <textarea
+                  rows={5}
+                  placeholder="Paste the job description or hiring post text here..."
+                  value={jobDescription}
+                  onChange={(e) => setJobDescription(e.target.value)}
+                  className="w-full bg-zinc-50 border border-zinc-300 rounded-xl p-3 text-xs sm:text-sm text-zinc-900 placeholder-zinc-400 focus:bg-white focus:outline-none focus:border-zinc-900 font-mono resize-y"
+                />
+              </div>
+
+              {/* Section 4: Compact Resume Status Bar (Expandable) */}
+              <div className="p-4 sm:px-6 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs text-zinc-700">
+                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      Using <strong className="text-zinc-900">{senderName}</strong> ·{' '}
+                      <code className="bg-zinc-100 px-1.5 py-0.5 rounded text-zinc-800">
+                        {resumeFileName}
+                      </code>
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('resume')}
+                      className="text-xs text-zinc-600 hover:text-zinc-900 px-2.5 py-1 rounded-lg hover:bg-zinc-100 flex items-center gap-1 transition"
+                    >
+                      <FileCode2 className="w-3.5 h-3.5" />
+                      <span>Edit .tex</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowResumeDetails(!showResumeDetails)}
+                      className="text-xs font-medium text-zinc-700 hover:text-zinc-900 px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 flex items-center gap-1 transition"
+                    >
+                      <span>{showResumeDetails ? 'Hide' : 'Customize'}</span>
+                      {showResumeDetails ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {showResumeDetails && (
+                  <div className="pt-3 border-t border-zinc-200 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-zinc-700 mb-1">
+                          Your Full Name
+                        </label>
+                        <input
+                          type="text"
+                          value={senderName}
+                          onChange={(e) => setSenderName(e.target.value)}
+                          className="w-full bg-white border border-zinc-300 rounded-xl px-3 py-1.5 text-xs text-zinc-900 focus:outline-none focus:border-zinc-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-zinc-700 mb-1">
+                          Your Email
+                        </label>
+                        <input
+                          type="email"
+                          value={senderEmail}
+                          onChange={(e) => setSenderEmail(e.target.value)}
+                          className="w-full bg-white border border-zinc-300 rounded-xl px-3 py-1.5 text-xs text-zinc-900 focus:outline-none focus:border-zinc-900"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between text-xs text-zinc-500 mb-1">
+                        <span className="font-medium text-zinc-700">Extracted Resume Text</span>
+                        <label className="cursor-pointer text-xs text-zinc-700 hover:text-zinc-950 underline flex items-center gap-1">
+                          <Upload className="w-3 h-3" />
+                          <span>{isParsingResume ? 'Parsing...' : 'Override PDF'}</span>
+                          <input
+                            type="file"
+                            accept=".pdf,.txt,.md,.tex"
+                            onChange={handleFileUpload}
+                            className="hidden"
+                            disabled={isParsingResume}
+                          />
+                        </label>
+                      </div>
+                      <textarea
+                        rows={4}
+                        value={resumeText}
+                        onChange={(e) => setResumeText(e.target.value)}
+                        className="w-full bg-zinc-50 border border-zinc-300 rounded-xl p-2.5 text-xs text-zinc-800 focus:bg-white focus:outline-none focus:border-zinc-900 font-mono resize-y"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Section 5: Footer CTA */}
+              <div className="p-4 sm:px-6 bg-zinc-50/80 rounded-b-2xl flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3.5 sm:gap-4">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
+                  <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-zinc-100 p-1 rounded-xl border border-zinc-200 w-full sm:w-auto">
+                    {(['concise', 'professional', 'conversational'] as EmailTone[]).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setTone(t)}
+                        className={`text-[11px] capitalize px-2.5 py-1 rounded-lg transition ${
+                          tone === t
+                            ? 'bg-zinc-900 text-white font-medium shadow-2xs'
+                            : 'text-zinc-600 hover:text-zinc-900'
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+
+                  <label className="flex items-center gap-1.5 text-xs text-zinc-700 font-medium cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoTailorLatex}
+                      onChange={(e) => setAutoTailorLatex(e.target.checked)}
+                      className="rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900"
+                    />
+                    <span>Tailor .tex PDF</span>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isGenerating || isTailoring}
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-xs transition disabled:opacity-50"
+                >
+                  {isGenerating || isTailoring ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                      <span>Preparing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      <span>Tailor & Draft Email</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+
+            {/* Right Unified Output Panel (5 cols) */}
+            <div className="lg:col-span-5 min-w-0 lg:sticky lg:top-20">
+              <UnifiedOutputPanel
+                emailResult={emailResult}
+                tailorResult={tailorResult}
+                isTailoring={isTailoring}
+                onTailor={() => runTailorLatex()}
+                masterPdfUrl={masterPdfUrl}
+                masterPdfName={masterPdfName}
+                recipientEmail={recipientEmail}
+                recipientName={recipientName}
+                companyName={companyName}
+                jobTitle={jobTitle}
+                mode={mode}
+                gmailUser={settings.gmailUser}
+                gmailAppPassword={settings.gmailAppPassword}
+                onEmailSent={loadApplications}
+                onLoadSample={handleLoadSample}
+              />
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HireReach AI</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="header">
+        <div class="brand">
+          <div class="logo">H</div>
+          <div>
+            <h1>HireReach AI</h1>
+            <p class="subtitle">1-Click Job & Hiring Post Grabber</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button id="serverToggleBtn" class="icon-btn" type="button" title="Server URL & Passcode">
+            ⚙
+          </button>
+          <button id="regrabBtn" class="icon-btn" type="button" title="Re-grab text from current tab">
+            ↻
+          </button>
+        </div>
+      </header>
+
+      <div id="serverPanel" class="server-panel hidden">
+        <label class="label">
+          HireReach AI Server URL
+          <input id="serverUrlInput" type="url" placeholder="http://localhost:3000" />
+        </label>
+        <label class="label">
+          Access Passcode (if APP_ACCESS_PASSWORD is set)
+          <input id="accessPasswordInput" type="password" placeholder="Leave blank for local dev" />
+        </label>
+        <button id="saveServerBtn" type="button" class="secondary-btn">
+          Save Server Settings
+        </button>
+      </div>
+
+      <div class="mode-row">
+        <button id="kindPostBtn" type="button" class="mode-btn active">
+          Hiring Post (LinkedIn / X)
+        </button>
+        <button id="kindJobBtn" type="button" class="mode-btn">
+          Formal Job Listing
+        </button>
+      </div>
+
+      <div id="postFields" class="fields">
+        <label class="label">
+          Post Author / Contact (Optional)
+          <input id="authorInput" type="text" placeholder="e.g. Rohan Mehta" />
+        </label>
+      </div>
+
+      <div id="jobFields" class="fields hidden">
+        <div class="grid-2">
+          <label class="label">
+            Job Title
+            <input id="jobTitleInput" type="text" placeholder="e.g. Backend Intern" />
+          </label>
+          <label class="label">
+            Company
+            <input id="companyInput" type="text" placeholder="e.g. Stripe" />
+          </label>
+        </div>
+        <label class="label">
+          Recruiter Name (Hiring Team)
+          <input id="recruiterInput" type="text" placeholder="Auto-filled if shown on LinkedIn" />
+        </label>
+        <label class="checkbox-row">
+          <input id="justAppliedInput" type="checkbox" />
+          <span>I just applied on LinkedIn (add follow-up hook)</span>
+        </label>
+      </div>
+
+      <label class="label">
+        Captured Text <span id="selectionHint" class="hint"></span>
+        <textarea
+          id="textInput"
+          rows="6"
+          placeholder="Highlight a post on LinkedIn or open a job page, then click Send to HireReach AI..."
+        ></textarea>
+      </label>
+
+      <div id="statusBox" class="status hidden"></div>
+
+      <button id="sendBtn" type="button" class="primary-btn">
+        Send to HireReach AI →
+      </button>
+
+      <footer class="footer">
+        <span>Tip: Highlighting text before clicking grabs just that selection.</span>
+      </footer>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

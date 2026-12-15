@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "HireReach AI — 1-Click Job & Post Grabber",
+  "version": "1.1.0",
+  "description": "Grab any LinkedIn hiring post, Easy Apply job + hiring team recruiter, or X post in 1 click to tailor your LaTeX resume and draft an email in HireReach AI.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://localhost:3000/*", "http://127.0.0.1:3000/*", "https://*/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*.linkedin.com/*"],
+      "js": ["content-linkedin.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Send to HireReach AI",
+    "default_icon": {
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

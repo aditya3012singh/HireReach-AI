@@ -1,36 +1,62 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# HireReach AI
 
-## Getting Started
+Personal job-outreach automation platform for Aditya Singh: AI-powered LaTeX resume tailoring, recruiter email discovery, LinkedIn post/Easy Apply intake via Chrome extension, and 1-click Gmail sending with PDF attachments.
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Key Features
+
+- **Outreach Studio**: Tailors [`resume.tex`](./resume.tex) per Job Description, compiles a PDF, matches recruiter/peer emails, and drafts concise cold outreach emails ready to send via Gmail SMTP (`Send via Gmail`) or Gmail web (`Draft in Gmail`).
+- **Job Feed & Hiring Post Parser**: Pulls newest jobs from public Greenhouse, Lever, and Remotive feeds (`24h / 3d / 7d` freshness filter) and parses raw LinkedIn/X hiring posts.
+- **Chrome / Edge Extension** ([`chrome-extension/`](./chrome-extension)): Auto-detects LinkedIn Easy Apply submissions, extracts the **"Meet the hiring team"** recruiter name, and sends job/post details straight to HireReach AI.
+- **Sent Tracker & 4-Day Follow-Ups**: Tracks sent applications and drafts follow-ups in one click.
+
+---
+
+## Local Development
+
+1. Copy `.env.example` to `.env.local` and fill in your keys:
+   ```env
+   GEMINI_API_KEY=your_gemini_api_key
+   GMAIL_USER=aditya3012singh@gmail.com
+   GMAIL_APP_PASSWORD=your_16_char_gmail_app_password
+   HUNTER_API_KEY=optional_hunter_key
+   ```
+2. Start the server:
+   ```bash
+   npm run dev
+   ```
+3. Open `http://localhost:3000`.
+
+---
+
+## Deployment Guide
+
+### Security First (Required for Public URLs)
+Always set `APP_ACCESS_PASSWORD` (and optionally `APP_AUTH_SECRET`) in your hosting provider's Environment Variables before deploying publicly so strangers cannot access your resume or Gmail SMTP:
+```env
+APP_ACCESS_PASSWORD=your_strong_passcode
+APP_AUTH_SECRET=any_random_32_char_string
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Option A: Deploy to Vercel (Fastest)
+1. Push this repository to a **private GitHub repo** (`.gitignore` already excludes `.env*`, `/data/`, and `/generated-resumes/`).
+2. Import the repo in **Vercel**:
+   - Build Command: `npm run build`
+   - Output Directory: `.next`
+3. Add all environment variables (`GEMINI_API_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `HUNTER_API_KEY`, `APP_ACCESS_PASSWORD`, `APP_AUTH_SECRET`).
+4. Deploy!
+   - Note: Vercel's filesystem is ephemeral (`os.tmpdir()`), so `Sent Tracker` logs and `Saved Queue` persist per warm instance rather than permanently across redeploys. Tailored PDFs are returned and attached via base64 so email attachments always work reliably.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Option B: Deploy to Railway / Render / VPS (Persistent `Sent Tracker`)
+For persistent `data/applications.json` and `data/jobs.json` across restarts, deploy on a Node host with a persistent disk (e.g. **Railway** or **Render**):
+- Build Command: `npm run build`
+- Start Command: `npm run start`
+- Healthcheck Path: `/api/health`
+- Add the same environment variables above.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Connect the Chrome Extension to Your Deployed URL
+1. Open the **HireReach AI** extension popup in Chrome/Edge.
+2. Click the **⚙** icon in the top-right of the popup.
+3. Set **HireReach AI Server URL** to your deployed `https://...` URL and enter your `APP_ACCESS_PASSWORD` if enabled.
+4. Click **Save Server Settings**.
