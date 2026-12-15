@@ -20,7 +20,8 @@ CRITICAL RULES:
    - 'referral': Warm, peer-to-peer, respectful of their time, highlights mutual connection or admiration for their team, asks politely if they would be open to referring or sharing advice. NEVER sound demanding or entitled.
    - 'hiring_manager': Value-first, problem-solver mindset, mentions how the candidate can hit the ground running on specific challenges the team faces.
    - 'follow_up': Ultra-short (under 50 words), courteous 4-day bump referencing the previous note with a quick additional proof point or question.
-5. JSON OUTPUT ONLY: You must return valid JSON matching the exact schema specified.`;
+5. HONESTY & SKILL BRIDGING: NEVER claim the candidate knows a programming language, framework, or tool (e.g., Golang, Rust, Kubernetes) that is not explicitly present in their resume. If the JD asks for a tool not in the resume, highlight closely transferable systems experience from the resume instead (e.g., high-concurrency Node.js/TypeScript, Kafka, Docker, Redis distributed locking) and list the missing skill in "missingSkills".
+6. JSON OUTPUT ONLY: You must return valid JSON matching the exact schema specified.`;
 }
 
 export function buildUserPrompt(req: GenerateEmailRequest): string {
@@ -76,74 +77,140 @@ Return a valid, parseable JSON object with the following fields:
 }`;
 }
 
-export function generateSmartFallback(req: GenerateEmailRequest) {
+const TECH_SKILL_CHECKS: { label: string; patterns: RegExp[] }[] = [
+  { label: 'Golang / Go', patterns: [/\bgolang\b/i, /\bgo\s+(?:backend|developer|testing|programming|services)/i] },
+  { label: 'TypeScript', patterns: [/\btypescript\b/i] },
+  { label: 'JavaScript', patterns: [/\bjavascript\b/i] },
+  { label: 'Node.js', patterns: [/\bnode\.?js\b/i] },
+  { label: 'React', patterns: [/\breact(?:\.js)?\b/i] },
+  { label: 'Next.js', patterns: [/\bnext\.?js\b/i] },
+  { label: 'PostgreSQL / SQL', patterns: [/\bpostgres(?:ql)?\b/i, /\bsql\b/i] },
+  { label: 'Redis', patterns: [/\bredis\b/i] },
+  { label: 'Kafka', patterns: [/\bkafka\b/i] },
+  { label: 'RabbitMQ', patterns: [/\brabbitmq\b/i] },
+  { label: 'Docker', patterns: [/\bdocker\b/i] },
+  { label: 'Kubernetes', patterns: [/\bkubernetes\b/i, /\bk8s\b/i] },
+  { label: 'AWS', patterns: [/\baws\b/i] },
+  { label: 'GCP', patterns: [/\bgcp\b/i] },
+  { label: 'Azure', patterns: [/\bazure\b/i] },
+  { label: 'Microservices', patterns: [/\bmicroservices?\b/i] },
+  { label: 'REST APIs', patterns: [/\brest(?:ful)?\s*apis?\b/i] },
+  { label: 'gRPC', patterns: [/\bgrpc\b/i] },
+  { label: 'Python', patterns: [/\bpython\b/i] },
+  { label: 'Java', patterns: [/\bjava\b/i] },
+];
+
+function computeResumeJdMatch(req: GenerateEmailRequest): {
+  score: number;
+  matched: string[];
+  missing: string[];
+} {
+  const jdSource = `${req.jobTitle || ''} ${req.jobDescription || ''}`;
+  const resumeSource = req.resumeText || '';
+  const jdRequired = TECH_SKILL_CHECKS.filter((s) =>
+    s.patterns.some((re) => re.test(jdSource))
+  );
+
+  if (jdRequired.length === 0) {
+    return {
+      score: 78,
+      matched: [],
+      missing: ['Add Gemini API key for deeper semantic skill-to-project matching'],
+    };
+  }
+
+  const matched = jdRequired
+    .filter((s) => s.patterns.some((re) => re.test(resumeSource)))
+    .map((s) => s.label);
+  const missing = jdRequired
+    .filter((s) => !s.patterns.some((re) => re.test(resumeSource)))
+    .map((s) => s.label);
+
+  const ratio = matched.length / jdRequired.length;
+  const score = Math.round(45 + ratio * 48);
+
+  return {
+    score: Math.min(95, Math.max(40, score)),
+    matched,
+    missing: missing.map((m) => `Not found in resume.tex: ${m}`),
+  };
+}
+
+export function generateSmartFallback(req: GenerateEmailRequest, fallbackReason?: string) {
   const candidateName = req.senderName || '[Your Name]';
   const recipientName = req.recipientName || (req.mode === 'recruiter' ? 'Hiring Team' : 'there');
   const company = req.companyName || 'your team';
   const rawRole = req.jobTitle?.trim();
   const role = rawRole || 'open position';
   const rolePhrase = rawRole ? `the ${rawRole} opening` : 'the open position';
+  const match = computeResumeJdMatch(req);
+  const matchedSnippet =
+    match.matched.length > 0
+      ? `My hands-on experience with ${match.matched.slice(0, 4).join(', ')} directly supports what your team is building.`
+      : `Based on the role requirements, my background in backend systems, REST APIs, and production performance optimization aligns well.`;
+
+  const baseHighlights =
+    match.matched.length > 0
+      ? [
+          `Matched ${match.matched.length} JD skills (${match.matched.slice(0, 5).join(', ')})`,
+          `Tailored hook for ${role} at ${company}`,
+          `Concise length built for quick scanning`,
+        ]
+      : [
+          `Directly addresses ${role} opening at ${company}`,
+          `Zero fluff or robotic filler sentences`,
+        ];
 
   if (req.mode === 'referral') {
-    const contextNote = req.connectionContext ? `I noticed ${req.connectionContext} and ` : '';
+    const contextNote = req.connectionContext ? `${req.connectionContext} ` : '';
     return {
-      subject: `Quick question re: ${role} at ${company} (from a fellow dev)`,
+      subject: `Quick question re: ${role} at ${company}`,
       suggestedSubjectAlternatives: [
         `Connecting re: ${company}'s ${role} opening`,
-        `Question about engineering at ${company} / ${role}`
+        `Question about engineering at ${company} / ${role}`,
       ],
       body: `Hi ${recipientName},
 
-Hope you're having a productive week.
+${contextNote}I noticed the ${role} opening at ${company} and wanted to reach out directly.
 
-${contextNote}I've been closely following the work ${company} is doing, especially around your recent tech updates. I noticed an open ${role} position and felt my background directly aligns with what the team is building.
+${matchedSnippet} Would you be open to a quick 5-10 minute chat about the team, or if you feel it's a fit, submitting an internal referral?
 
-I have strong experience delivering scalable applications and solving performance bottlenecks. Would you be open to a quick 5-10 minute chat about the team culture, or if you feel it's a mutual fit, submitting an internal referral?
-
-I've attached my resume for quick context. Either way, appreciate your time and keep up the great work!
+I've attached my resume for quick context. Appreciate your time!
 
 Best regards,
 ${candidateName}`,
-      matchHighlights: [
-        `Directly addresses ${role} opening at ${company}`,
-        `Peer-to-peer tone that builds rapport without sounding entitled`,
-        `Frictionless ask offering a quick chat or referral`
-      ],
-      matchScore: 85,
-      missingSkills: ['Highlight your specific domain or stack experience during the chat'],
-      followUpPreview: `Hi ${recipientName}, just wanted to check if you had a moment to see my previous note regarding the ${role} role? No worries if your schedule is packed!`,
-      isMockFallback: true
+      matchHighlights: baseHighlights,
+      matchScore: match.score,
+      missingSkills: match.missing,
+      followUpPreview: `Hi ${recipientName}, just checking if you had a moment to see my note regarding the ${role} role?`,
+      isMockFallback: true,
+      fallbackReason,
     };
   }
 
   if (req.mode === 'hiring_manager') {
     return {
-      subject: `${role} - Question on ${company}'s current technical priorities`,
+      subject: `${role} - ${candidateName} (${company})`,
       suggestedSubjectAlternatives: [
-        `Ideas re: ${role} & scale at ${company}`,
-        `${candidateName} - ${role} application & technical fit`
+        `Re: ${role} & backend systems at ${company}`,
+        `${candidateName} - ${role} application`,
       ],
       body: `Hi ${recipientName},
 
-I came across the ${role} opening on your team at ${company} and wanted to reach out directly.
+I came across ${rolePhrase} at ${company} and wanted to reach out directly.
 
-Having reviewed the challenges your team is tackling, I've spent the past few years building resilient systems that handle high throughput and reduce latency. I love diving into complex system architecture and shipping production-ready features quickly.
+${matchedSnippet} I enjoy diving into high-throughput architecture, eliminating latency bottlenecks, and shipping reliable production code.
 
-I'd welcome the chance to share a couple of specific ideas on how I could hit the ground running with your team. 
-
-Do you have 10 minutes open later this week for a brief conversation?
+I've attached my resume and would welcome 10 minutes this week to discuss how I could contribute to your team.
 
 Best,
 ${candidateName}`,
-      matchHighlights: [
-        `Focuses on team priorities and solving technical pain points`,
-        `Direct, confident, and respects hiring manager's busy schedule`,
-        `Concrete call to action for a 10-minute technical exchange`
-      ],
-      matchScore: 88,
-      missingSkills: ['Tailor your talking points around the specific architecture used at ' + company],
-      followUpPreview: `Hi ${recipientName}, bumping this briefly in case it got buried. Still very interested in supporting ${company}'s engineering goals!`,
-      isMockFallback: true
+      matchHighlights: baseHighlights,
+      matchScore: match.score,
+      missingSkills: match.missing,
+      followUpPreview: `Hi ${recipientName}, bumping this briefly in case it got buried. Still very interested in the ${role} role at ${company}!`,
+      isMockFallback: true,
+      fallbackReason,
     };
   }
 
@@ -152,57 +219,52 @@ ${candidateName}`,
       subject: `Re: ${role} inquiry - ${candidateName}`,
       suggestedSubjectAlternatives: [
         `Following up on ${role} at ${company}`,
-        `Quick check-in re: ${candidateName}'s application for ${role}`
+        `Quick check-in re: ${candidateName} (${role})`,
       ],
       body: `Hi ${recipientName},
 
-I know you have a busy inbox, so I'll keep this brief.
+Following up briefly on my earlier note regarding ${rolePhrase} at ${company}. I remain very interested in the opportunity to contribute to your engineering team.
 
-I wanted to quickly follow up on my note regarding the ${role} opening at ${company}. I remain very enthusiastic about the opportunity to contribute to your team.
-
-If the position is still open, I'd love to jump on a short call this week. My resume and portfolio remain ready for your review.
-
-Thanks again for your time and consideration!
+If the role is still open, I'd love to connect for a quick call this week.
 
 Best,
 ${candidateName}`,
       matchHighlights: [
-        `Under 70 words, respectful and easy to reply to on mobile`,
-        `Keeps the email thread warm without pressure`
+        `Under 60 words, respectful and easy to reply to on mobile`,
+        `Keeps the email thread warm without pressure`,
       ],
-      matchScore: 92,
+      matchScore: match.score,
+      missingSkills: match.missing,
       followUpPreview: `Ready to send 4-5 business days after your initial outreach.`,
-      isMockFallback: true
+      isMockFallback: true,
+      fallbackReason,
     };
   }
 
   // Default: Recruiter mode
   return {
     subject: rawRole
-      ? `Application for ${rawRole} - ${candidateName} (Resume & Intro)`
-      : `Application for Open Role - ${candidateName} (Resume & Intro)`,
+      ? `Application for ${rawRole} - ${candidateName}`
+      : `Application for Open Role - ${candidateName}`,
     suggestedSubjectAlternatives: [
-      `${candidateName} - Strong fit for ${role} at ${company}`,
-      `${role} candidate: ${candidateName} - Technical background`
+      `${candidateName} - ${role} candidate (${company})`,
+      `${role} application: ${candidateName}`,
     ],
     body: `Hi ${recipientName},
 
-I noticed ${rolePhrase} at ${company} and wanted to put my hat in the ring.
+${req.connectionContext ? `${req.connectionContext} ` : `I noticed ${rolePhrase} at ${company} and wanted to apply directly. `}
 
-My background spans full-cycle development, designing scalable solutions, and driving measurable impact. Based on the requirements in the job description, my hands-on experience closely mirrors what your team is looking for.
+${matchedSnippet}
 
-I've attached my resume with full project details. Are you open to a brief 10-minute screening call this week to see if my background matches your current search criteria?
+I've attached my resume with project and internship details. Are you open to a brief 10-minute screening call this week to see if my background fits what your team needs?
 
-Thank you for your time,
+Best regards,
 ${candidateName}`,
-    matchHighlights: [
-      `Crisp qualification hook that highlights JD alignment immediately`,
-      `Zero fluff or generic filler sentences`,
-      `Clear call-to-action for an introductory screening call`
-    ],
-    matchScore: 86,
-    missingSkills: ['Include any specific metrics or live portfolio links if available'],
-    followUpPreview: `Hi ${recipientName}, just following up on the ${role} opening. Let me know if you need any additional portfolio samples!`,
-    isMockFallback: true
+    matchHighlights: baseHighlights,
+    matchScore: match.score,
+    missingSkills: match.missing,
+    followUpPreview: `Hi ${recipientName}, just following up on the ${role} opening at ${company}. Let me know if you need any additional details!`,
+    isMockFallback: true,
+    fallbackReason,
   };
 }

@@ -235,6 +235,13 @@ export function EmailOutputCard({
       </div>
 
       {/* Send status banners */}
+      {emailData.isMockFallback && (
+        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">
+          <strong>Template Mode:</strong>{' '}
+          {emailData.fallbackReason ||
+            'Gemini AI did not run. Add GEMINI_API_KEY in Settings / Vercel env for custom AI-written emails.'}
+        </div>
+      )}
       {sendError && (
         <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
           {sendError}
@@ -268,6 +275,10 @@ export function EmailOutputCard({
           )}
           <option value="">No attachment</option>
         </select>
+        <p className="text-[10.5px] text-zinc-500">
+          <strong>Send via Gmail</strong> attaches this PDF automatically. If you use{' '}
+          <strong>Draft in Gmail</strong>, attach your downloaded PDF inside Gmail web.
+        </p>
       </div>
 
       {/* Recipient & Subject Header */}

@@ -9,6 +9,27 @@ export const MASTER_TEX_PATH = path.join(ROOT_DIR, 'resume.tex');
 export const MASTER_PDF_NAME = 'ADITYA_SINGH_RESUME.pdf';
 export const MASTER_PDF_PATH = path.join(ROOT_DIR, MASTER_PDF_NAME);
 
+function getUpstashConfig(): { url: string; token: string } | null {
+  const url = (
+    process.env.UPSTASH_REDIS_REST_URL ||
+    process.env.KV_REST_API_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const token = (
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    process.env.KV_REST_API_TOKEN ||
+    ''
+  ).trim();
+  if (!url || !token) return null;
+  return { url, token };
+}
+
+export function isUpstashConfigured(): boolean {
+  return Boolean(getUpstashConfig());
+}
+
 /**
  * Checks whether the project root is writable (local / Railway / VPS) vs read-only (Vercel / Lambda).
  * Uses os.tmpdir() automatically when the root filesystem is read-only.
@@ -33,6 +54,70 @@ export const QUEUED_JOBS_FILE = path.join(DATA_DIR, 'jobs.json');
 export const INTAKE_DIR = path.join(DATA_DIR, 'intake');
 const OVERRIDE_MASTER_TEX_PATH = path.join(DATA_DIR, 'resume_override.tex');
 
+const REDIS_KEYS = {
+  applications: 'hirereach:applications',
+  jobs: 'hirereach:jobs',
+  masterTex: 'hirereach:master_tex',
+  intakePrefix: 'hirereach:intake:',
+};
+
+export function getStorageBackendName(): 'upstash-redis' | 'local-fs' | 'ephemeral-tmp' {
+  if (isUpstashConfigured()) return 'upstash-redis';
+  return WRITABLE_BASE === ROOT_DIR ? 'local-fs' : 'ephemeral-tmp';
+}
+
+async function redisCommand<T = unknown>(args: (string | number)[]): Promise<T | null> {
+  const cfg = getUpstashConfig();
+  if (!cfg) return null;
+
+  const res = await fetch(cfg.url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(args),
+    cache: 'no-store',
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`Upstash Redis error (${res.status}): ${body.slice(0, 120)}`);
+  }
+
+  const data = (await res.json()) as { result?: T; error?: string };
+  if (data.error) {
+    throw new Error(`Upstash Redis command error: ${data.error}`);
+  }
+  return (data.result ?? null) as T | null;
+}
+
+async function redisGetJson<T>(key: string): Promise<T | null> {
+  try {
+    const raw = await redisCommand<string | null>(['GET', key]);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch (err) {
+    console.error(`Upstash GET failed for ${key}:`, err);
+    return null;
+  }
+}
+
+async function redisSetJson<T>(key: string, value: T, exSeconds?: number): Promise<boolean> {
+  try {
+    const serialized = JSON.stringify(value);
+    if (exSeconds && exSeconds > 0) {
+      await redisCommand(['SET', key, serialized, 'EX', exSeconds]);
+    } else {
+      await redisCommand(['SET', key, serialized]);
+    }
+    return true;
+  } catch (err) {
+    console.error(`Upstash SET failed for ${key}:`, err);
+    return false;
+  }
+}
+
 export async function ensureDir(dirPath: string): Promise<void> {
   await fs.mkdir(dirPath, { recursive: true });
 }
@@ -51,6 +136,14 @@ export async function fileExists(filePath: string): Promise<boolean> {
 }
 
 export async function readMasterTex(): Promise<string> {
+  if (isUpstashConfigured()) {
+    try {
+      const fromRedis = await redisCommand<string | null>(['GET', REDIS_KEYS.masterTex]);
+      if (fromRedis && fromRedis.trim()) return fromRedis;
+    } catch (err) {
+      console.error('Upstash readMasterTex failed, falling back to file:', err);
+    }
+  }
   if (WRITABLE_BASE !== ROOT_DIR && (await fileExists(OVERRIDE_MASTER_TEX_PATH))) {
     return fs.readFile(OVERRIDE_MASTER_TEX_PATH, 'utf-8');
   }
@@ -61,6 +154,11 @@ export async function readMasterTex(): Promise<string> {
 }
 
 export async function writeMasterTex(content: string): Promise<void> {
+  if (isUpstashConfigured()) {
+    await redisCommand(['SET', REDIS_KEYS.masterTex, content]).catch((err) => {
+      console.error('Upstash writeMasterTex failed:', err);
+    });
+  }
   if (WRITABLE_BASE === ROOT_DIR) {
     await fs.writeFile(MASTER_TEX_PATH, content, 'utf-8');
     return;
@@ -96,11 +194,18 @@ async function writeJsonFile<T>(filePath: string, data: T): Promise<void> {
 }
 
 export async function getApplications(): Promise<ApplicationLog[]> {
+  if (isUpstashConfigured()) {
+    const fromRedis = await redisGetJson<ApplicationLog[]>(REDIS_KEYS.applications);
+    if (fromRedis) return fromRedis;
+  }
   return readJsonFile<ApplicationLog[]>(APPLICATIONS_FILE, []);
 }
 
 export async function saveApplications(apps: ApplicationLog[]): Promise<void> {
-  await writeJsonFile(APPLICATIONS_FILE, apps);
+  if (isUpstashConfigured()) {
+    await redisSetJson(REDIS_KEYS.applications, apps);
+  }
+  await writeJsonFile(APPLICATIONS_FILE, apps).catch(() => {});
 }
 
 export async function appendApplication(app: ApplicationLog): Promise<ApplicationLog[]> {
@@ -111,11 +216,18 @@ export async function appendApplication(app: ApplicationLog): Promise<Applicatio
 }
 
 export async function getQueuedJobs(): Promise<DiscoveredJob[]> {
+  if (isUpstashConfigured()) {
+    const fromRedis = await redisGetJson<DiscoveredJob[]>(REDIS_KEYS.jobs);
+    if (fromRedis) return fromRedis;
+  }
   return readJsonFile<DiscoveredJob[]>(QUEUED_JOBS_FILE, []);
 }
 
 export async function saveQueuedJobs(jobs: DiscoveredJob[]): Promise<void> {
-  await writeJsonFile(QUEUED_JOBS_FILE, jobs);
+  if (isUpstashConfigured()) {
+    await redisSetJson(REDIS_KEYS.jobs, jobs);
+  }
+  await writeJsonFile(QUEUED_JOBS_FILE, jobs).catch(() => {});
 }
 
 export interface ExtensionIntakePayload {
@@ -132,12 +244,19 @@ export interface ExtensionIntakePayload {
 }
 
 export async function saveIntakePayload(payload: ExtensionIntakePayload): Promise<void> {
-  await ensureDir(INTAKE_DIR);
   const safeId = sanitizeFileName(payload.id);
+  if (isUpstashConfigured()) {
+    await redisSetJson(`${REDIS_KEYS.intakePrefix}${safeId}`, payload, 3600);
+  }
+  await ensureDir(INTAKE_DIR);
   await fs.writeFile(path.join(INTAKE_DIR, `${safeId}.json`), JSON.stringify(payload, null, 2), 'utf-8');
 }
 
 export async function readIntakePayload(id: string): Promise<ExtensionIntakePayload | null> {
   const safeId = sanitizeFileName(id);
+  if (isUpstashConfigured()) {
+    const fromRedis = await redisGetJson<ExtensionIntakePayload>(`${REDIS_KEYS.intakePrefix}${safeId}`);
+    if (fromRedis) return fromRedis;
+  }
   return readJsonFile<ExtensionIntakePayload | null>(path.join(INTAKE_DIR, `${safeId}.json`), null);
 }

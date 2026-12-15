@@ -89,6 +89,28 @@ export function LatexTailorPanel({
 
       {tailorResult && (
         <div className="space-y-3 pt-3 border-t border-zinc-200">
+          {/* Page Count & AI Status */}
+          <div className="flex flex-wrap items-center gap-2">
+            {typeof tailorResult.pageCount === 'number' && (
+              <span
+                className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${
+                  tailorResult.pageCount <= 1
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                {tailorResult.pageCount <= 1
+                  ? '1 page ✓'
+                  : `${tailorResult.pageCount} pages — exceeds 1-page limit`}
+              </span>
+            )}
+            {tailorResult.usedFallback && (
+              <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-zinc-100 text-zinc-600 border border-zinc-200">
+                Keyword highlight mode (no Gemini AI)
+              </span>
+            )}
+          </div>
+
           {/* Matched Keywords */}
           {tailorResult.matchedKeywords.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">

@@ -19,6 +19,7 @@ export async function POST(req: NextRequest) {
     const result = await parseHiringPost({
       postText,
       authorName: body.authorName,
+      tone: body.tone,
       apiKey: body.apiKey,
     });
 

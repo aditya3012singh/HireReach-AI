@@ -28,6 +28,7 @@ export interface GenerateEmailResponse {
   suggestedSubjectAlternatives: string[];
   followUpPreview?: string;
   isMockFallback?: boolean;
+  fallbackReason?: string;
 }
 
 export interface TailorLatexRequest {
@@ -46,6 +47,7 @@ export interface TailorLatexResponse {
   pdfFileName?: string;
   pdfUrl?: string;
   pdfBase64?: string;
+  pageCount?: number;
   compilerUsed?: 'pdflatex' | 'tectonic' | 'remote-texlive' | 'none';
   compileError?: string;
   usedFallback?: boolean;
@@ -117,7 +119,10 @@ export interface ParsedHiringPost {
   companyName: string;
   recipientName: string;
   recipientEmail: string;
+  jobId?: string;
+  location?: string;
   recommendedMode: OutreachMode;
+  toneUsed?: EmailTone;
   connectionContext: string;
   jobDescription: string;
   extractedEmails: string[];
@@ -125,5 +130,6 @@ export interface ParsedHiringPost {
   extractedLinks: string[];
   sourceUrl?: string;
   fetchWarning?: string;
+  aiError?: string;
   usedFallback?: boolean;
 }

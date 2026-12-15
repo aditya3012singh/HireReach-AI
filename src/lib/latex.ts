@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import { GoogleGenAI } from '@google/genai';
+import { PDFParse } from 'pdf-parse';
 import { TailorLatexRequest, TailorLatexResponse } from '@/types';
 import {
   GENERATED_RESUMES_DIR,
@@ -264,6 +265,16 @@ function localHeuristicLatexTailor(
  * Compiles LaTeX source into a PDF saved under generated-resumes/.
  * Tries local pdflatex -> local tectonic -> online TeX Live (latex.ytotech.com).
  */
+async function countPdfPages(pdfBuf: Buffer): Promise<number | undefined> {
+  try {
+    const parser = new PDFParse({ data: pdfBuf });
+    const parsed = await parser.getText();
+    return typeof parsed.total === 'number' ? parsed.total : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function compileLatexToPdf(
   tex: string,
   companyName?: string,
@@ -272,6 +283,7 @@ export async function compileLatexToPdf(
   pdfFileName?: string;
   pdfUrl?: string;
   pdfBase64?: string;
+  pageCount?: number;
   compilerUsed: 'pdflatex' | 'tectonic' | 'remote-texlive' | 'none';
   compileError?: string;
 }> {
@@ -305,10 +317,12 @@ export async function compileLatexToPdf(
       if (await fileExists(outPdfPath)) {
         const pdfBuf = await fs.readFile(outPdfPath);
         await fs.writeFile(targetPdfPath, pdfBuf);
+        const pageCount = await countPdfPages(pdfBuf);
         return {
           pdfFileName,
           pdfUrl: `/api/resume-pdf?file=${encodeURIComponent(pdfFileName)}`,
           pdfBase64: pdfBuf.toString('base64'),
+          pageCount,
           compilerUsed: localCompiler,
         };
       }
@@ -340,10 +354,12 @@ export async function compileLatexToPdf(
       const arrayBuf = await res.arrayBuffer();
       const pdfBuf = Buffer.from(arrayBuf);
       await fs.writeFile(targetPdfPath, pdfBuf);
+      const pageCount = await countPdfPages(pdfBuf);
       return {
         pdfFileName,
         pdfUrl: `/api/resume-pdf?file=${encodeURIComponent(pdfFileName)}`,
         pdfBase64: pdfBuf.toString('base64'),
+        pageCount,
         compilerUsed: 'remote-texlive',
       };
     } else {

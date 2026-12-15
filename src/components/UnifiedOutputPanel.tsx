@@ -15,6 +15,7 @@ type OutputTab = 'email' | 'resume' | 'insights';
 
 interface UnifiedOutputPanelProps {
   emailResult: GenerateEmailResponse | null;
+  generationId: number;
   tailorResult: TailorLatexResponse | null;
   isTailoring: boolean;
   onTailor: () => void;
@@ -33,6 +34,7 @@ interface UnifiedOutputPanelProps {
 
 export function UnifiedOutputPanel({
   emailResult,
+  generationId,
   tailorResult,
   isTailoring,
   onTailor,
@@ -146,7 +148,7 @@ export function UnifiedOutputPanel({
         {activeOutputTab === 'email' && (
           emailResult ? (
             <EmailOutputCard
-              key={`${emailResult.subject}-${emailResult.body.length}-${tailorResult?.pdfFileName || ''}`}
+              key={generationId}
               emailData={emailResult}
               recipientEmail={recipientEmail}
               recipientName={recipientName}
@@ -185,6 +187,7 @@ export function UnifiedOutputPanel({
             highlights={emailResult.matchHighlights}
             missingSkills={emailResult.missingSkills}
             isMockFallback={emailResult.isMockFallback}
+            fallbackReason={emailResult.fallbackReason}
             embedded
           />
         )}

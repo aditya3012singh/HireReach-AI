@@ -8,6 +8,7 @@ interface MatchInsightsProps {
   highlights: string[];
   missingSkills?: string[];
   isMockFallback?: boolean;
+  fallbackReason?: string;
   embedded?: boolean;
 }
 
@@ -16,6 +17,7 @@ export function MatchInsights({
   highlights,
   missingSkills,
   isMockFallback,
+  fallbackReason,
   embedded = false,
 }: MatchInsightsProps) {
   const getScoreColor = (val: number) => {
@@ -44,11 +46,20 @@ export function MatchInsights({
           <h3 className="font-semibold text-sm text-zinc-900">Relevance & Match Insights</h3>
         </div>
         {isMockFallback && (
-          <span className="text-[10px] bg-zinc-100 text-zinc-600 font-medium px-2 py-0.5 rounded-full border border-zinc-200 flex items-center gap-1">
-            <Sparkles className="w-2.5 h-2.5 text-amber-500" /> Smart Template
+          <span
+            className="text-[10px] bg-amber-50 text-amber-800 font-medium px-2 py-0.5 rounded-full border border-amber-200 flex items-center gap-1"
+            title={fallbackReason || 'Using template fallback'}
+          >
+            <Sparkles className="w-2.5 h-2.5 text-amber-600" /> Template Fallback
           </span>
         )}
       </div>
+
+      {isMockFallback && fallbackReason && (
+        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">
+          {fallbackReason}
+        </div>
+      )}
 
       {/* Match Score Meter */}
       <div className="space-y-1.5">

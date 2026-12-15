@@ -21,6 +21,7 @@ import { JobDiscoveryTab } from '@/components/JobDiscoveryTab';
 import { MasterResumeTab } from '@/components/MasterResumeTab';
 import { ApplicationsTrackerTab } from '@/components/ApplicationsTrackerTab';
 import { AuthGate } from '@/components/AuthGate';
+import { VerificationPreview } from '@/components/VerificationPreview';
 import {
   Sparkles,
   Upload,
@@ -88,11 +89,13 @@ export default function HomePage() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isTailoring, setIsTailoring] = useState(false);
   const [emailResult, setEmailResult] = useState<GenerateEmailResponse | null>(null);
+  const [generationId, setGenerationId] = useState(0);
   const [tailorResult, setTailorResult] = useState<TailorLatexResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [fetchWarning, setFetchWarning] = useState('');
   const [extractedPhones, setExtractedPhones] = useState<string[]>([]);
   const [isParsingPost, setIsParsingPost] = useState(false);
+  const [pendingVerification, setPendingVerification] = useState<ParsedHiringPost | null>(null);
 
   // Applications Tracker & Auth
   const [applications, setApplications] = useState<ApplicationLog[]>([]);
@@ -195,15 +198,15 @@ export default function HomePage() {
           if (!intakeRes.ok) return;
           const intake = await intakeRes.json();
 
-          let targetMode: OutreachMode = 'recruiter';
-          let targetTitle = intake.jobTitle || '';
-          let targetCompany = intake.companyName || '';
-          let targetRecipient = intake.recruiterName || intake.authorName || '';
+          const targetMode: OutreachMode = 'recruiter';
+          const targetTitle = intake.jobTitle || '';
+          const targetCompany = intake.companyName || '';
+          const targetRecipient = intake.recruiterName || intake.authorName || '';
           let targetEmail = '';
-          let targetContext = intake.justApplied
+          const targetContext = intake.justApplied
             ? `Just applied for the ${targetTitle || 'open'} position on LinkedIn`
             : '';
-          let targetJD = intake.text || '';
+          const targetJD = intake.text || '';
 
           if (intake.kind === 'post') {
             const parseRes = await fetch('/api/parse-post', {
@@ -212,18 +215,18 @@ export default function HomePage() {
               body: JSON.stringify({
                 postText: intake.text,
                 authorName: intake.authorName,
+                tone: 'concise',
                 apiKey: localApiKey,
               }),
             });
             if (parseRes.ok) {
               const parsed = (await parseRes.json()) as ParsedHiringPost;
-              targetMode = parsed.recommendedMode;
-              targetTitle = parsed.jobTitle;
-              targetCompany = parsed.companyName;
-              targetRecipient = parsed.recipientName;
-              targetEmail = parsed.recipientEmail;
-              targetContext = parsed.connectionContext;
-              targetJD = parsed.jobDescription;
+              setActiveTab('studio');
+              setJobDescription(parsed.jobDescription);
+              setExtractedPhones(parsed.extractedPhones || []);
+              setFetchWarning(parsed.fetchWarning || '');
+              setPendingVerification(parsed);
+              return;
             }
           }
 
@@ -303,7 +306,10 @@ export default function HomePage() {
             : Promise.resolve(null);
 
           const [emailOut, tailorOut] = await Promise.all([emailReq, tailorReq]);
-          if (emailOut) setEmailResult(emailOut);
+          if (emailOut) {
+            setGenerationId((id) => id + 1);
+            setEmailResult(emailOut);
+          }
           if (tailorOut) setTailorResult(tailorOut);
         } catch (err) {
           console.error('Failed to process extension intake:', err);
@@ -421,30 +427,54 @@ export default function HomePage() {
         body: JSON.stringify({
           postText: jobDescription.trim(),
           authorName: recipientName.trim(),
+          tone,
           apiKey: settings.apiKey.trim(),
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to extract from link/post');
       const parsed = data as ParsedHiringPost;
-      setMode(parsed.recommendedMode);
-      if (parsed.jobTitle) setJobTitle(parsed.jobTitle);
-      if (parsed.companyName) setCompanyName(parsed.companyName);
-      if (parsed.recipientName) setRecipientName(parsed.recipientName);
-      if (parsed.recipientEmail) setRecipientEmail(parsed.recipientEmail);
-      if (parsed.connectionContext) {
-        setConnectionContext(parsed.connectionContext);
-        setShowContextInput(true);
-      }
-      if (parsed.jobDescription) setJobDescription(parsed.jobDescription);
+      setJobDescription(parsed.jobDescription);
       setExtractedPhones(parsed.extractedPhones || []);
       setFetchWarning(parsed.fetchWarning || '');
+      setPendingVerification(parsed);
       return parsed;
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to extract from link/post');
       return null;
     } finally {
       setIsParsingPost(false);
+    }
+  };
+
+  const handleApplyVerification = (verified: ParsedHiringPost, andGenerate: boolean) => {
+    const hookWithJobId =
+      verified.jobId && !verified.connectionContext.includes(verified.jobId)
+        ? `${verified.connectionContext} (Job ID: ${verified.jobId})`.trim()
+        : verified.connectionContext;
+
+    setMode(verified.recommendedMode);
+    setJobTitle(verified.jobTitle);
+    setCompanyName(verified.companyName);
+    setRecipientName(verified.recipientName);
+    setRecipientEmail(verified.recipientEmail);
+    setConnectionContext(hookWithJobId);
+    if (hookWithJobId) setShowContextInput(true);
+    setJobDescription(verified.jobDescription);
+    setExtractedPhones(verified.extractedPhones || []);
+    setFetchWarning(verified.fetchWarning || '');
+    setPendingVerification(null);
+
+    if (andGenerate) {
+      runGenerateAll({
+        mode: verified.recommendedMode,
+        jobTitle: verified.jobTitle,
+        companyName: verified.companyName,
+        jobDescription: verified.jobDescription,
+        recipientName: verified.recipientName,
+        recipientEmail: verified.recipientEmail,
+        connectionContext: hookWithJobId,
+      });
     }
   };
 
@@ -458,30 +488,23 @@ export default function HomePage() {
     connectionContext?: string;
   }) => {
     setErrorMessage('');
-    let targetTitle = (override?.jobTitle ?? jobTitle).trim();
-    let targetCompany = (override?.companyName ?? companyName).trim();
-    let targetJD = (override?.jobDescription ?? jobDescription).trim();
-    let targetMode = override?.mode ?? mode;
-    let targetRecipient = (override?.recipientName ?? recipientName).trim();
-    let targetEmail = (override?.recipientEmail ?? recipientEmail).trim();
-    let targetContext = (override?.connectionContext ?? connectionContext).trim();
+    const targetTitle = (override?.jobTitle ?? jobTitle).trim();
+    const targetCompany = (override?.companyName ?? companyName).trim();
+    const targetJD = (override?.jobDescription ?? jobDescription).trim();
+    const targetMode = override?.mode ?? mode;
+    const targetRecipient = (override?.recipientName ?? recipientName).trim();
+    const targetEmail = (override?.recipientEmail ?? recipientEmail).trim();
+    const targetContext = (override?.connectionContext ?? connectionContext).trim();
 
     if (!targetTitle && !targetJD) {
       setErrorMessage('Please provide either a Job Title or Job Description.');
       return;
     }
 
-    // If user pasted a single URL straight into the JD box and clicked Tailor & Draft Email, resolve it first
+    // If user pasted a single URL straight into the JD box and clicked Tailor & Draft Email, verify extracted fields first
     if (!override && /^https?:\/\/\S+$/i.test(targetJD)) {
-      const parsed = await parseStudioInput();
-      if (!parsed) return;
-      targetMode = parsed.recommendedMode;
-      targetTitle = parsed.jobTitle || targetTitle;
-      targetCompany = parsed.companyName || targetCompany;
-      targetRecipient = parsed.recipientName || targetRecipient;
-      targetEmail = parsed.recipientEmail || targetEmail;
-      targetContext = parsed.connectionContext || targetContext;
-      targetJD = parsed.jobDescription || targetJD;
+      await parseStudioInput();
+      return;
     }
 
     setIsGenerating(true);
@@ -520,6 +543,7 @@ export default function HomePage() {
           : Promise.resolve();
 
       const [generated] = await Promise.all([emailPromise, tailorPromise]);
+      setGenerationId((id) => id + 1);
       setEmailResult(generated);
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : 'Error generating outreach');
@@ -563,25 +587,11 @@ Requirements:
   };
 
   const handleAutoPrepareParsedPost = (parsed: ParsedHiringPost) => {
-    setMode(parsed.recommendedMode);
-    setJobTitle(parsed.jobTitle);
-    setCompanyName(parsed.companyName);
-    setRecipientName(parsed.recipientName);
-    setRecipientEmail(parsed.recipientEmail);
-    setConnectionContext(parsed.connectionContext);
     setJobDescription(parsed.jobDescription);
     setExtractedPhones(parsed.extractedPhones || []);
     setFetchWarning(parsed.fetchWarning || '');
+    setPendingVerification(parsed);
     setActiveTab('studio');
-    runGenerateAll({
-      mode: parsed.recommendedMode,
-      jobTitle: parsed.jobTitle,
-      companyName: parsed.companyName,
-      jobDescription: parsed.jobDescription,
-      recipientName: parsed.recipientName,
-      recipientEmail: parsed.recipientEmail,
-      connectionContext: parsed.connectionContext,
-    });
   };
 
   const handleTriggerFollowUp = (app: ApplicationLog) => {
@@ -700,7 +710,16 @@ Requirements:
         )}
 
         {activeTab === 'studio' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-7 items-start">
+          <>
+            {pendingVerification && (
+              <VerificationPreview
+                key={`${pendingVerification.jobTitle}-${pendingVerification.companyName}-${pendingVerification.recipientEmail}`}
+                initialData={pendingVerification}
+                onApply={handleApplyVerification}
+                onDismiss={() => setPendingVerification(null)}
+              />
+            )}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-7 items-start">
             {/* Left Unified Input Card (7 cols) */}
             <form
               onSubmit={(e) => {
@@ -886,7 +905,7 @@ Requirements:
                         disabled={isParsingPost}
                         className="text-xs font-medium text-zinc-700 hover:text-zinc-950 underline transition disabled:opacity-50"
                       >
-                        {isParsingPost ? 'Extracting...' : 'Extract from Link / Post'}
+                        {isParsingPost ? 'Verifying...' : 'Verify & Extract'}
                       </button>
                     )}
                     <button
@@ -1074,6 +1093,7 @@ Requirements:
             <div className="lg:col-span-5 min-w-0 lg:sticky lg:top-20">
               <UnifiedOutputPanel
                 emailResult={emailResult}
+                generationId={generationId}
                 tailorResult={tailorResult}
                 isTailoring={isTailoring}
                 onTailor={() => runTailorLatex()}
@@ -1091,6 +1111,7 @@ Requirements:
               />
             </div>
           </div>
+          </>
         )}
       </main>
     </div>

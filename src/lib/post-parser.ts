@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import { OutreachMode, ParsedHiringPost } from '@/types';
+import { EmailTone, OutreachMode, ParsedHiringPost } from '@/types';
 import { importJobFromUrl } from './job-discovery';
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
@@ -14,7 +14,6 @@ function extractContactsAndLinks(text: string): {
   const emails = Array.from(new Set(text.match(EMAIL_REGEX) || []));
   const links = Array.from(new Set(text.match(URL_REGEX) || []));
 
-  // Strip URLs before scanning for phone numbers so numeric IDs inside URLs aren't matched
   const textWithoutUrls = text.replace(URL_REGEX, ' ');
   const rawPhones = textWithoutUrls.match(PHONE_REGEX) || [];
   const phones = Array.from(
@@ -23,7 +22,6 @@ function extractContactsAndLinks(text: string): {
         .map((p) => p.trim())
         .filter((p) => {
           const digits = p.replace(/\D/g, '');
-          // Typical mobile/phone numbers are 10 to 13 digits; exclude years/IDs
           if (digits.length < 10 || digits.length > 13) return false;
           if (/^(19|20)\d{2}/.test(digits) && digits.length === 8) return false;
           return true;
@@ -89,7 +87,6 @@ function extractMetaContent(html: string, key: string): string {
 }
 
 function htmlToPlainText(html: string): string {
-  // Also preserve mailto: and tel: links before stripping tags
   const withContactRefs = html
     .replace(/href=["']mailto:([^"'?]+)[^"']*["']/gi, ' ($1) ')
     .replace(/href=["']tel:([^"']+)["']/gi, ' ($1) ');
@@ -108,9 +105,6 @@ function htmlToPlainText(html: string): string {
   );
 }
 
-/**
- * Fetches post/job content from a public URL (Greenhouse, Lever, X oEmbed, LinkedIn public meta, or general web pages).
- */
 export async function fetchPostOrJobFromUrl(rawUrl: string): Promise<{
   text: string;
   authorHint?: string;
@@ -125,7 +119,6 @@ export async function fetchPostOrJobFromUrl(rawUrl: string): Promise<{
 
   const host = parsed.hostname.toLowerCase();
 
-  // 1. Greenhouse / Lever direct JSON API support
   if (host.includes('greenhouse.io') || host.includes('lever.co')) {
     try {
       const job = await importJobFromUrl(rawUrl);
@@ -135,11 +128,10 @@ export async function fetchPostOrJobFromUrl(rawUrl: string): Promise<{
         companyHint: job.company,
       };
     } catch {
-      // Fall through to general HTML fetch if URL wasn't a single job posting
+      // Fall through to general HTML fetch
     }
   }
 
-  // 2. X / Twitter public oEmbed API
   if (host === 'x.com' || host.endsWith('.x.com') || host.includes('twitter.com')) {
     const oembedUrl = `https://publish.twitter.com/oembed?omit_script=true&url=${encodeURIComponent(
       rawUrl.trim()
@@ -155,13 +147,9 @@ export async function fetchPostOrJobFromUrl(rawUrl: string): Promise<{
     if (!text) {
       throw new Error('X post returned empty text. Paste the post text directly instead.');
     }
-    return {
-      text,
-      authorHint: data.author_name || undefined,
-    };
+    return { text, authorHint: data.author_name || undefined };
   }
 
-  // 3. General HTML / LinkedIn fetch
   const res = await fetch(rawUrl.trim(), {
     headers: {
       'User-Agent':
@@ -182,7 +170,6 @@ export async function fetchPostOrJobFromUrl(rawUrl: string): Promise<{
   const finalUrl = res.url.toLowerCase();
   const html = await res.text();
 
-  // LinkedIn login-wall detection
   if (host.includes('linkedin.com')) {
     const ogTitle = extractMetaContent(html, 'og:title');
     const ogDesc = extractMetaContent(html, 'og:description') || extractMetaContent(html, 'description');
@@ -211,11 +198,8 @@ export async function fetchPostOrJobFromUrl(rawUrl: string): Promise<{
     };
   }
 
-  // Public career pages / Notion / Blogs / Ashby / etc.
   const ogTitle = extractMetaContent(html, 'og:title');
   const ogDesc = extractMetaContent(html, 'og:description') || extractMetaContent(html, 'description');
-
-  // Prefer <main> or <article> when available to avoid nav/footer noise
   const mainMatch =
     html.match(/<main[\s\S]*?<\/main>/i) || html.match(/<article[\s\S]*?<\/article>/i);
   const bodyPlain = htmlToPlainText(mainMatch?.[0] || html).slice(0, 9000);
@@ -231,22 +215,103 @@ export async function fetchPostOrJobFromUrl(rawUrl: string): Promise<{
     );
   }
 
-  return {
-    text: combined.slice(0, 10000),
-    titleHint: ogTitle || undefined,
-  };
+  return { text: combined.slice(0, 10000), titleHint: ogTitle || undefined };
 }
 
-function heuristicParseHiringPost(
-  postText: string,
-  authorName?: string,
-  hints?: { titleHint?: string; companyHint?: string; sourceUrl?: string; warning?: string }
-): ParsedHiringPost {
-  const { emails, phones, links } = extractContactsAndLinks(postText);
-  const primaryEmail = emails[0] || '';
+function buildToneHook(params: {
+  tone: EmailTone;
+  jobTitle: string;
+  companyName: string;
+  location?: string;
+  jobId?: string;
+  authorName?: string;
+}): string {
+  const role = params.jobTitle || 'open role';
+  const company = params.companyName || 'your team';
+  const reqPart = params.jobId ? ` (ID: ${params.jobId})` : '';
+  const locPart = params.location ? ` in ${params.location}` : '';
 
-  let inferredCompany = hints?.companyHint || '';
-  if (!inferredCompany && primaryEmail) {
+  if (params.tone === 'professional') {
+    return `Following ${company}'s hiring announcement for the ${role}${reqPart}${locPart} role.`;
+  }
+  if (params.tone === 'conversational') {
+    const who = params.authorName ? `${params.authorName}'s` : 'your';
+    return `Saw ${who} post about bringing on a ${role} at ${company}${locPart} and wanted to reach out directly.`;
+  }
+  return `Re: ${role}${reqPart} opening at ${company}${locPart}.`;
+}
+
+function extractJobId(text: string, sourceUrl?: string): string {
+  const textMatch = text.match(
+    /(?:job\s*id|req(?:uisition)?\s*(?:id|no|#)?|role\s*id|ref(?:erence)?\s*(?:id|#)?)\s*[:#-]?\s*([A-Z0-9_-]{3,24})/i
+  );
+  if (textMatch?.[1]) return textMatch[1].trim();
+
+  if (sourceUrl) {
+    try {
+      const u = new URL(sourceUrl);
+      const currentJobId = u.searchParams.get('currentJobId');
+      if (currentJobId) return currentJobId;
+      const viewMatch = u.pathname.match(/\/jobs\/view\/(\d+)/);
+      if (viewMatch?.[1]) return viewMatch[1];
+    } catch {
+      // ignore
+    }
+  }
+  return '';
+}
+
+function extractJobTitleHeuristic(postText: string, titleHint?: string): string {
+  if (titleHint) return titleHint;
+
+  // 1. Headline format: "We're Hiring | Golang Backend Developer" or "Hiring: Backend Engineer"
+  const headlineMatch = postText.match(
+    /(?:we(?:'|’)?re\s+hiring|hiring\s+alert|open\s+position|hiring)\s*[|:\-–—]\s*([^\n|•📍🏢]{3,65})/i
+  );
+  if (headlineMatch?.[1]) {
+    // Strip glued company name if LinkedIn inline text merged lines (e.g. "Golang Backend DeveloperC-Zentrix Pvt. Ltd. is looking")
+    const rawHeadline = headlineMatch[1]
+      .replace(/[A-Z][a-zA-Z0-9&.\-\s]+(?:Pvt\.?\s*Ltd\.?|Inc\.?|LLC)\s+is\s+looking.*$/i, '')
+      .replace(/\s+is\s+(?:looking|hiring|seeking).*$/i, '')
+      .trim();
+    if (rawHeadline.length >= 3 && rawHeadline.length <= 65) {
+      return rawHeadline;
+    }
+  }
+
+  // 2. Sentence format: "looking for a skilled and experienced Golang Backend Developer to join"
+  const sentenceMatch = postText.match(
+    /(?:hiring|looking for|seeking|open role[s]? for)\s+(?:an?\s+)?(?:(?:skilled|experienced|talented|passionate|motivated|strong)\s+(?:and\s+)?)*([A-Z][a-zA-Z0-9/+\-.\s]{2,55}?)(?:\s+(?:at|in|for|who|with|to\s+join|to\s+build|!|\.|,|\n))/i
+  );
+  if (sentenceMatch?.[1]) {
+    const candidate = sentenceMatch[1].trim();
+    if (!/^(professional|candidate|person|someone|individual|team)$/i.test(candidate)) {
+      return candidate;
+    }
+  }
+
+  return 'Software Engineer';
+}
+
+function extractCompanyHeuristic(postText: string, primaryEmail: string, companyHint?: string): string {
+  if (companyHint) return companyHint;
+
+  // 1. "<Company> is looking for / is hiring / is expanding"
+  const companyLineMatch = postText.match(
+    /(?:^|\n|\|)\s*(?:[A-Za-z\s]+?(?:Developer|Engineer|Intern|Manager|Analyst))?([A-Z][a-zA-Z0-9&.\-\s]{1,45}?(?:Pvt\.?\s*Ltd\.?|Private\s+Limited|Inc\.?|LLC|Ltd\.?|Labs|Technologies|Tech|Systems|Solutions)?)\s+is\s+(?:looking\s+for|hiring|seeking|expanding)/
+  );
+  if (companyLineMatch?.[1]) {
+    return companyLineMatch[1].trim();
+  }
+
+  // 2. "at <Company>"
+  const atMatch = postText.match(
+    /\bat\s+([A-Z][a-zA-Z0-9&.\-\s]{1,35}?(?:Pvt\.?\s*Ltd\.?|Inc\.?|LLC)?)(?:\s*[!.,|\n]|$)/
+  );
+  if (atMatch?.[1]) return atMatch[1].trim();
+
+  // 3. Domain fallback
+  if (primaryEmail) {
     const domain = primaryEmail.split('@')[1]?.toLowerCase() || '';
     const generic = [
       'gmail.com',
@@ -258,45 +323,67 @@ function heuristicParseHiringPost(
     ];
     if (domain && !generic.includes(domain)) {
       const base = domain.split('.')[0] || '';
-      inferredCompany = base.charAt(0).toUpperCase() + base.slice(1);
+      return base.charAt(0).toUpperCase() + base.slice(1);
     }
   }
+  return '';
+}
 
-  const roleMatch = postText.match(
-    /(?:hiring|looking for|seeking|open role[s]? for|need)\s+(?:an?\s+)?([A-Z][a-zA-Z0-9/+\-.\s]{2,45}?)(?:\s+(?:at|in|for|who|with|to|!|\.|,|\n))/i
-  );
-  const jobTitle = hints?.titleHint || roleMatch?.[1]?.trim() || 'Software Engineer';
-
-  if (!inferredCompany) {
-    const companyMatch = postText.match(
-      /\bat\s+([A-Z][a-zA-Z0-9&.\-\s]{1,30})(?:\s|[.,!\n]|$)/
-    );
-    inferredCompany = companyMatch?.[1]?.trim() || '';
+function heuristicParseHiringPost(
+  postText: string,
+  authorName?: string,
+  tone: EmailTone = 'concise',
+  hints?: {
+    titleHint?: string;
+    companyHint?: string;
+    sourceUrl?: string;
+    warning?: string;
+    aiError?: string;
   }
+): ParsedHiringPost {
+  const { emails, phones, links } = extractContactsAndLinks(postText);
+  const primaryEmail = emails[0] || '';
+
+  const jobTitle = extractJobTitleHeuristic(postText, hints?.titleHint);
+  const companyName = extractCompanyHeuristic(postText, primaryEmail, hints?.companyHint);
+  const jobId = extractJobId(postText, hints?.sourceUrl);
+  const locationMatch = postText.match(/location\s*[:\-]\s*([^\n🏢💼📍]{2,45})/i);
+  const location = locationMatch?.[1]?.trim() || '';
 
   const lower = postText.toLowerCase();
+  const hasHrInbox = /^(hr|careers|talent|recruiting|jobs)@/i.test(primaryEmail);
   let recommendedMode: OutreachMode = 'hiring_manager';
-  if (lower.includes('refer') || lower.includes('my team')) {
-    recommendedMode = 'referral';
-  } else if (lower.includes('talent') || lower.includes('recruiter') || lower.includes('hr')) {
-    recommendedMode = 'recruiter';
-  }
 
-  const contextAuthor = authorName?.trim() ? `${authorName.trim()}'s` : 'your';
+  if (hasHrInbox || /\b(hr|recruiter|talent\s+acquisition)\b/i.test(lower)) {
+    recommendedMode = 'recruiter';
+  } else if (/\brefer(?:ral|ring|red)?\b/i.test(lower) || /\bmy\s+team\b/i.test(lower)) {
+    recommendedMode = 'referral';
+  }
 
   return {
     jobTitle,
-    companyName: inferredCompany,
+    companyName,
     recipientName: authorName?.trim() || '',
     recipientEmail: primaryEmail,
+    jobId: jobId || undefined,
+    location: location || undefined,
     recommendedMode,
-    connectionContext: `Saw ${contextAuthor} hiring post for the ${jobTitle} role`,
+    toneUsed: tone,
+    connectionContext: buildToneHook({
+      tone,
+      jobTitle,
+      companyName,
+      location,
+      jobId,
+      authorName,
+    }),
     jobDescription: postText.trim(),
     extractedEmails: emails,
     extractedPhones: phones,
     extractedLinks: links,
     sourceUrl: hints?.sourceUrl,
     fetchWarning: hints?.warning,
+    aiError: hints?.aiError,
     usedFallback: true,
   };
 }
@@ -304,9 +391,11 @@ function heuristicParseHiringPost(
 export async function parseHiringPost(params: {
   postText: string;
   authorName?: string;
+  tone?: EmailTone;
   apiKey?: string;
 }): Promise<ParsedHiringPost> {
   const rawInput = params.postText.trim();
+  const tone: EmailTone = params.tone || 'concise';
   let resolvedText = rawInput;
   let resolvedAuthor = params.authorName?.trim() || '';
   let sourceUrl: string | undefined;
@@ -328,11 +417,12 @@ export async function parseHiringPost(params: {
   const apiKey = params.apiKey?.trim() || process.env.GEMINI_API_KEY?.trim();
 
   if (!apiKey) {
-    return heuristicParseHiringPost(resolvedText, resolvedAuthor, {
+    return heuristicParseHiringPost(resolvedText, resolvedAuthor, tone, {
       titleHint,
       companyHint,
       sourceUrl,
       warning: fetchWarning,
+      aiError: 'GEMINI_API_KEY is not configured — used heuristic parser.',
     });
   }
 
@@ -342,6 +432,7 @@ export async function parseHiringPost(params: {
       model: 'gemini-2.5-flash',
       contents: `Author Name (if provided): ${resolvedAuthor || 'Unknown'}
 Source URL (if fetched): ${sourceUrl || 'Pasted text'}
+Desired Email Tone: ${tone.toUpperCase()}
 
 RAW HIRING POST / PAGE TEXT:
 """
@@ -352,21 +443,23 @@ Detected emails: ${emails.join(', ') || 'None'}
 Detected phone numbers: ${phones.join(', ') || 'None'}
 Detected links: ${links.join(', ') || 'None'}
 
-Extract structured outreach details as valid JSON:
+Extract and verify structured outreach details as valid JSON:
 {
-  "jobTitle": "Extracted role title (e.g., Backend Engineer Intern)",
-  "companyName": "Company name if mentioned or inferred from domain, else empty string",
-  "recipientName": "Poster or contact person's name if mentioned",
-  "recipientEmail": "Best email from post if present, else empty string",
-  "recommendedMode": "hiring_manager | recruiter | referral",
-  "connectionContext": "1 short natural hook referencing their post (e.g. Saw your LinkedIn post about scaling your payments backend)",
-  "jobDescription": "Clean, structured summary of requirements, stack, and role details extracted from the post"
+  "jobTitle": "Clean, exact role title without filler adjectives (e.g. Golang Backend Developer, NOT 'professional')",
+  "companyName": "Exact company name from text (e.g. C-Zentrix Pvt. Ltd.), or empty string if unknown",
+  "recipientName": "Recruiter or hiring person's full name if mentioned, else empty string",
+  "recipientEmail": "Best contact email from post if present, else empty string",
+  "jobId": "Job ID or Requisition ID if mentioned (e.g. REQ-4091), else empty string",
+  "location": "Job location / work mode if mentioned (e.g. Gurugram (WFO) or Remote), else empty string",
+  "recommendedMode": "recruiter | hiring_manager | referral (Note: 'Preferred Skills' is NOT a referral; if hr@/recruiter/HR is mentioned use 'recruiter')",
+  "connectionContext": "Best 1-sentence opening hook tailored to '${tone}' tone referencing the role, company, or post",
+  "jobDescription": "Clean, readable summary of responsibilities, required skills, and qualifications"
 }`,
       config: {
         systemInstruction:
-          'You extract structured job and contact info from informal LinkedIn/X hiring posts or job pages. Return JSON only. Never invent an email address that is not in the post.',
+          'You verify and extract structured job and contact fields from hiring posts or job descriptions. Return valid JSON only. Never invent an email address, recruiter name, or Job ID not present in the source.',
         responseMimeType: 'application/json',
-        temperature: 0.2,
+        temperature: 0.15,
       },
     });
 
@@ -379,16 +472,27 @@ Extract structured outreach details as valid JSON:
       parsed.recommendedMode === 'referral' ||
       parsed.recommendedMode === 'hiring_manager'
         ? parsed.recommendedMode
-        : 'hiring_manager';
+        : 'recruiter';
 
     return {
       jobTitle: parsed.jobTitle || titleHint || 'Software Engineer',
       companyName: parsed.companyName || companyHint || '',
       recipientName: parsed.recipientName || resolvedAuthor,
       recipientEmail: parsed.recipientEmail || emails[0] || '',
+      jobId: parsed.jobId || extractJobId(resolvedText, sourceUrl) || undefined,
+      location: parsed.location || undefined,
       recommendedMode: validMode,
+      toneUsed: tone,
       connectionContext:
-        parsed.connectionContext || 'Saw your hiring post and wanted to reach out directly',
+        parsed.connectionContext ||
+        buildToneHook({
+          tone,
+          jobTitle: parsed.jobTitle || titleHint || 'Software Engineer',
+          companyName: parsed.companyName || companyHint || '',
+          location: parsed.location,
+          jobId: parsed.jobId,
+          authorName: resolvedAuthor,
+        }),
       jobDescription: parsed.jobDescription || resolvedText.trim(),
       extractedEmails: emails,
       extractedPhones: phones,
@@ -397,13 +501,15 @@ Extract structured outreach details as valid JSON:
       fetchWarning,
       usedFallback: false,
     };
-  } catch (err) {
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : 'Gemini request failed';
     console.error('Error parsing hiring post with Gemini, using heuristic fallback:', err);
-    return heuristicParseHiringPost(resolvedText, resolvedAuthor, {
+    return heuristicParseHiringPost(resolvedText, resolvedAuthor, tone, {
       titleHint,
       companyHint,
       sourceUrl,
       warning: fetchWarning,
+      aiError: `Gemini verification failed (${errMsg.slice(0, 100)}) — used heuristic parser.`,
     });
   }
 }

@@ -44,9 +44,10 @@ APP_AUTH_SECRET=any_random_32_char_string
 2. Import the repo in **Vercel**:
    - Build Command: `npm run build`
    - Output Directory: `.next`
-3. Add all environment variables (`GEMINI_API_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `HUNTER_API_KEY`, `APP_ACCESS_PASSWORD`, `APP_AUTH_SECRET`).
+3. Add all environment variables (`GEMINI_API_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `HUNTER_API_KEY`, `APP_ACCESS_PASSWORD`, `APP_AUTH_SECRET`, plus `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` for persistent storage).
 4. Deploy!
-   - Note: Vercel's filesystem is ephemeral (`os.tmpdir()`), so `Sent Tracker` logs and `Saved Queue` persist per warm instance rather than permanently across redeploys. Tailored PDFs are returned and attached via base64 so email attachments always work reliably.
+   - When `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` are set (free at [console.upstash.com](https://console.upstash.com)), `Sent Tracker`, `Saved Queue`, `Master LaTeX` edits, and extension intakes persist permanently across Vercel cold starts and redeploys.
+   - Without Upstash Redis, Vercel falls back to `/tmp` (ephemeral per container), while tailored PDFs still attach via base64.
 
 ### Option B: Deploy to Railway / Render / VPS (Persistent `Sent Tracker`)
 For persistent `data/applications.json` and `data/jobs.json` across restarts, deploy on a Node host with a persistent disk (e.g. **Railway** or **Render**):

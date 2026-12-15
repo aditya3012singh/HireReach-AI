@@ -5,9 +5,12 @@ import { buildSystemPrompt, buildUserPrompt, generateSmartFallback } from './pro
 export async function generateOutreachEmail(req: GenerateEmailRequest): Promise<GenerateEmailResponse> {
   const apiKey = req.apiKey?.trim() || process.env.GEMINI_API_KEY?.trim();
 
-  // If no API key is provided, return our high quality smart fallback template
+  // If no API key is provided, return our smart fallback template with clear reason
   if (!apiKey) {
-    return generateSmartFallback(req);
+    return generateSmartFallback(
+      req,
+      'No GEMINI_API_KEY configured — add a key in Settings or .env.local for live AI writing.'
+    );
   }
 
   try {
@@ -28,7 +31,7 @@ export async function generateOutreachEmail(req: GenerateEmailRequest): Promise<
 
     const responseText = response.text?.trim() || '';
     if (!responseText) {
-      return generateSmartFallback(req);
+      return generateSmartFallback(req, 'Gemini returned an empty response.');
     }
 
     const cleanJson = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
@@ -45,12 +48,8 @@ export async function generateOutreachEmail(req: GenerateEmailRequest): Promise<
       isMockFallback: false,
     };
   } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Unknown Gemini API error';
     console.error('Error generating email with Gemini API:', err);
-    // Graceful fallback to avoid breaking the user experience
-    const fallback = generateSmartFallback(req);
-    return {
-      ...fallback,
-      isMockFallback: true,
-    };
+    return generateSmartFallback(req, `Gemini API error (${msg.slice(0, 100)}).`);
   }
 }
