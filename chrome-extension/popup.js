@@ -380,7 +380,12 @@ sendBtn.addEventListener('click', async () => {
     }
 
     showStatus('Sent! Opening HireReach AI to tailor resume & draft email...');
-    await chrome.tabs.create({ url: `${targetBaseUrl}/?intake=${encodeURIComponent(data.id)}` });
+    const targetUrl = new URL(`${targetBaseUrl}/`);
+    targetUrl.searchParams.set('intake', data.id);
+    if (data.token) {
+      targetUrl.searchParams.set('p', data.token);
+    }
+    await chrome.tabs.create({ url: targetUrl.toString() });
     window.close();
   } catch (err) {
     showStatus(

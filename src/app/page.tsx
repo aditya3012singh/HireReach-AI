@@ -175,12 +175,17 @@ export default function HomePage() {
         if (data.masterPdfUrl) setMasterPdfUrl(data.masterPdfUrl);
         if (data.localCompiler) setLocalCompiler(data.localCompiler);
 
-        const intakeId = new URLSearchParams(window.location.search).get('intake');
-        if (!intakeId) return;
+        const searchParams = new URLSearchParams(window.location.search);
+        const intakeId = searchParams.get('intake');
+        const intakeToken = searchParams.get('p');
+        if (!intakeId && !intakeToken) return;
 
         window.history.replaceState({}, '', '/');
         try {
-          const intakeRes = await fetch(`/api/extension-intake?id=${encodeURIComponent(intakeId)}`);
+          const intakeQuery = new URLSearchParams();
+          if (intakeId) intakeQuery.set('id', intakeId);
+          if (intakeToken) intakeQuery.set('p', intakeToken);
+          const intakeRes = await fetch(`/api/extension-intake?${intakeQuery.toString()}`);
           if (!intakeRes.ok) return;
           const intake = await intakeRes.json();
 

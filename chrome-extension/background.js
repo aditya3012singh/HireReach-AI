@@ -34,8 +34,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save intake');
 
+      const targetUrl = new URL(`${serverUrl}/`);
+      targetUrl.searchParams.set('intake', data.id);
+      if (data.token) {
+        targetUrl.searchParams.set('p', data.token);
+      }
+
       await chrome.tabs.create({
-        url: `${serverUrl}/?intake=${encodeURIComponent(data.id)}`,
+        url: targetUrl.toString(),
       });
       sendResponse({ ok: true, id: data.id });
     })
