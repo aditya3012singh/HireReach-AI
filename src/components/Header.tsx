@@ -11,6 +11,7 @@ interface HeaderProps {
   apiKey: string;
   gmailConfigured: boolean;
   trackerCount: number;
+  dueFollowUpCount?: number;
   authRequired?: boolean;
   onLock?: () => void;
   onOpenSettings: () => void;
@@ -29,6 +30,7 @@ export function Header({
   apiKey,
   gmailConfigured,
   trackerCount,
+  dueFollowUpCount = 0,
   authRequired,
   onLock,
   onOpenSettings,
@@ -70,6 +72,11 @@ export function Header({
                   {item.id === 'tracker' && trackerCount > 0 && (
                     <span className="text-[11px] text-zinc-500 font-normal">
                       ({trackerCount})
+                    </span>
+                  )}
+                  {item.id === 'tracker' && dueFollowUpCount > 0 && (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                      {dueFollowUpCount} due
                     </span>
                   )}
                 </button>

@@ -2,7 +2,12 @@ import fs from 'fs/promises';
 import fsSync from 'fs';
 import os from 'os';
 import path from 'path';
-import { ApplicationLog, DiscoveredJob } from '@/types';
+import {
+  ApplicationLog,
+  BatchPostItem,
+  DiscoveredJob,
+  FeedScanState,
+} from '@/types';
 
 const ROOT_DIR = process.cwd();
 export const MASTER_TEX_PATH = path.join(ROOT_DIR, 'resume.tex');
@@ -51,6 +56,7 @@ export const GENERATED_RESUMES_DIR = path.join(WRITABLE_BASE, 'generated-resumes
 export const DATA_DIR = path.join(WRITABLE_BASE, 'data');
 export const APPLICATIONS_FILE = path.join(DATA_DIR, 'applications.json');
 export const QUEUED_JOBS_FILE = path.join(DATA_DIR, 'jobs.json');
+export const FEED_SCAN_FILE = path.join(DATA_DIR, 'feed_scan.json');
 export const INTAKE_DIR = path.join(DATA_DIR, 'intake');
 const OVERRIDE_MASTER_TEX_PATH = path.join(DATA_DIR, 'resume_override.tex');
 
@@ -59,6 +65,7 @@ const REDIS_KEYS = {
   jobs: 'hirereach:jobs',
   masterTex: 'hirereach:master_tex',
   intakePrefix: 'hirereach:intake:',
+  feedScan: 'hirereach:feed_scan',
 };
 
 export function getStorageBackendName(): 'upstash-redis' | 'local-fs' | 'ephemeral-tmp' {
@@ -232,7 +239,7 @@ export async function saveQueuedJobs(jobs: DiscoveredJob[]): Promise<void> {
 
 export interface ExtensionIntakePayload {
   id: string;
-  kind: 'post' | 'job';
+  kind: 'post' | 'job' | 'batch';
   url: string;
   authorName?: string;
   recruiterName?: string;
@@ -240,6 +247,7 @@ export interface ExtensionIntakePayload {
   jobTitle?: string;
   companyName?: string;
   text: string;
+  batchItems?: BatchPostItem[];
   createdAt: string;
 }
 
@@ -259,4 +267,34 @@ export async function readIntakePayload(id: string): Promise<ExtensionIntakePayl
     if (fromRedis) return fromRedis;
   }
   return readJsonFile<ExtensionIntakePayload | null>(path.join(INTAKE_DIR, `${safeId}.json`), null);
+}
+
+const EMPTY_FEED_SCAN_STATE: FeedScanState = { queue: [], dismissedIds: [] };
+
+export async function getFeedScanState(): Promise<FeedScanState> {
+  if (isUpstashConfigured()) {
+    const fromRedis = await redisGetJson<FeedScanState>(REDIS_KEYS.feedScan);
+    if (fromRedis && Array.isArray(fromRedis.queue)) {
+      return {
+        queue: fromRedis.queue,
+        dismissedIds: Array.isArray(fromRedis.dismissedIds) ? fromRedis.dismissedIds : [],
+      };
+    }
+  }
+  const local = await readJsonFile<FeedScanState>(FEED_SCAN_FILE, EMPTY_FEED_SCAN_STATE);
+  return {
+    queue: Array.isArray(local.queue) ? local.queue : [],
+    dismissedIds: Array.isArray(local.dismissedIds) ? local.dismissedIds : [],
+  };
+}
+
+export async function saveFeedScanState(state: FeedScanState): Promise<void> {
+  const cleanState: FeedScanState = {
+    queue: (state.queue || []).slice(0, 60),
+    dismissedIds: (state.dismissedIds || []).slice(-300),
+  };
+  if (isUpstashConfigured()) {
+    await redisSetJson(REDIS_KEYS.feedScan, cleanState);
+  }
+  await writeJsonFile(FEED_SCAN_FILE, cleanState).catch(() => {});
 }

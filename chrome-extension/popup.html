@@ -13,88 +13,145 @@
           <div class="logo">H</div>
           <div>
             <h1>HireReach AI</h1>
-            <p class="subtitle">1-Click Job & Hiring Post Grabber</p>
+            <p class="subtitle">SDE Intern Outreach Assistant</p>
           </div>
         </div>
         <div class="header-actions">
-          <button id="serverToggleBtn" class="icon-btn" type="button" title="Server URL & Passcode">
-            ⚙
-          </button>
-          <button id="regrabBtn" class="icon-btn" type="button" title="Re-grab text from current tab">
+          <button id="regrabBtn" class="icon-btn" type="button" title="Re-grab active tab">
             ↻
+          </button>
+          <button id="serverToggleBtn" class="icon-btn" type="button" title="Server Settings">
+            ⚙
           </button>
         </div>
       </header>
 
-      <div id="serverPanel" class="server-panel hidden">
+      <div id="serverPanel" class="card server-panel hidden">
         <label class="label">
-          HireReach AI Server URL
-          <input id="serverUrlInput" type="url" placeholder="http://localhost:3000" />
+          App Server URL
+          <input id="serverUrlInput" type="url" placeholder="https://hire-reach-ai.vercel.app" />
         </label>
         <label class="label">
-          Access Passcode (if APP_ACCESS_PASSWORD is set)
-          <input id="accessPasswordInput" type="password" placeholder="Leave blank for local dev" />
+          Access Passcode (optional)
+          <input id="accessPasswordInput" type="password" placeholder="APP_ACCESS_PASSWORD" />
         </label>
         <button id="saveServerBtn" type="button" class="secondary-btn">
-          Save Server Settings
+          Save Settings
         </button>
       </div>
 
       <div class="mode-row">
-        <button id="kindPostBtn" type="button" class="mode-btn active">
-          Hiring Post (LinkedIn / X)
+        <button id="tabCurrentBtn" type="button" class="mode-btn active">
+          This Page
         </button>
-        <button id="kindJobBtn" type="button" class="mode-btn">
-          Formal Job Listing
+        <button id="tabScanBtn" type="button" class="mode-btn">
+          Scan Feed <span id="scanCountBadge" class="count-pill hidden">0</span>
         </button>
       </div>
 
-      <div id="postFields" class="fields">
-        <label class="label">
-          Post Author / Contact (Optional)
-          <input id="authorInput" type="text" placeholder="e.g. Rohan Mehta" />
-        </label>
-      </div>
+      <div id="singleCaptureSection" class="stack">
+        <div class="card summary-card">
+          <div class="summary-top">
+            <span id="detectedKindPill" class="type-pill">Hiring Post</span>
+            <button id="toggleDetailsBtn" type="button" class="link-btn">
+              Edit fields
+            </button>
+          </div>
+          <p id="detectedSummary" class="summary-line">
+            Reading active tab…
+          </p>
 
-      <div id="jobFields" class="fields hidden">
-        <div class="grid-2">
-          <label class="label">
-            Job Title
-            <input id="jobTitleInput" type="text" placeholder="e.g. Backend Intern" />
-          </label>
-          <label class="label">
-            Company
-            <input id="companyInput" type="text" placeholder="e.g. Stripe" />
+          <label id="justAppliedRow" class="checkbox-row hidden">
+            <input id="justAppliedInput" type="checkbox" />
+            <span>Just applied on LinkedIn (add follow-up hook)</span>
           </label>
         </div>
+
+        <div id="detailsDrawer" class="card details-drawer hidden">
+          <div class="inline-kind-toggle">
+            <button id="kindPostBtn" type="button" class="mini-tab active">Hiring Post</button>
+            <button id="kindJobBtn" type="button" class="mini-tab">Job Listing</button>
+          </div>
+
+          <div id="postFields" class="fields">
+            <label class="label">
+              Author / Contact
+              <input id="authorInput" type="text" placeholder="Optional" />
+            </label>
+          </div>
+
+          <div id="jobFields" class="fields hidden">
+            <div class="grid-2">
+              <label class="label">
+                Role Title
+                <input id="jobTitleInput" type="text" placeholder="e.g. SDE Intern" />
+              </label>
+              <label class="label">
+                Company
+                <input id="companyInput" type="text" placeholder="e.g. Stripe" />
+              </label>
+            </div>
+            <label class="label">
+              Recruiter Name
+              <input id="recruiterInput" type="text" placeholder="Auto-filled if shown" />
+            </label>
+          </div>
+        </div>
+
         <label class="label">
-          Recruiter Name (Hiring Team)
-          <input id="recruiterInput" type="text" placeholder="Auto-filled if shown on LinkedIn" />
+          <span>Captured Text <span id="selectionHint" class="hint"></span></span>
+          <textarea
+            id="textInput"
+            rows="4"
+            placeholder="Open a LinkedIn post/job or highlight text on any page…"
+          ></textarea>
         </label>
-        <label class="checkbox-row">
-          <input id="justAppliedInput" type="checkbox" />
-          <span>I just applied on LinkedIn (add follow-up hook)</span>
-        </label>
+
+        <div id="statusBox" class="status hidden"></div>
+
+        <button id="sendBtn" type="button" class="primary-btn">
+          Verify &amp; Draft in HireReach →
+        </button>
       </div>
 
-      <label class="label">
-        Captured Text <span id="selectionHint" class="hint"></span>
-        <textarea
-          id="textInput"
-          rows="6"
-          placeholder="Highlight a post on LinkedIn or open a job page, then click Send to HireReach AI..."
-        ></textarea>
-      </label>
+      <div id="scannerPanel" class="scanner-panel hidden">
+        <div class="card stack-sm">
+          <div class="scan-actions">
+            <button id="scanVisibleBtn" type="button" class="primary-btn">
+              Scan Visible Posts
+            </button>
+            <button id="scanScrollBtn" type="button" class="secondary-btn">
+              Scroll ×3 &amp; Scan
+            </button>
+          </div>
+          <div class="preset-row">
+            <button id="presetInternBtn" type="button" class="preset-btn">Interns (24h) ↗</button>
+            <button id="presetFounderBtn" type="button" class="preset-btn">Founders (24h) ↗</button>
+            <button id="presetStackBtn" type="button" class="preset-btn">My Stack (24h) ↗</button>
+          </div>
+        </div>
 
-      <div id="statusBox" class="status hidden"></div>
+        <div class="scan-toolbar">
+          <label class="checkbox-row">
+            <input id="includeSeniorInput" type="checkbox" />
+            <span>Show Senior / Unrelated</span>
+          </label>
+          <div class="toolbar-actions">
+            <button id="selectTopBtn" type="button" class="link-btn">Select top 5</button>
+            <button id="clearScanBtn" type="button" class="link-btn">Clear</button>
+          </div>
+        </div>
 
-      <button id="sendBtn" type="button" class="primary-btn">
-        Send to HireReach AI →
-      </button>
+        <div id="batchBar" class="batch-bar hidden">
+          <span id="batchCountLabel" class="batch-label">0 selected</span>
+          <button id="batchPrepareBtn" type="button" class="pitch-btn">
+            Batch Prepare in Studio →
+          </button>
+        </div>
 
-      <footer class="footer">
-        <span>Tip: Highlighting text before clicking grabs just that selection.</span>
-      </footer>
+        <div id="scanStatusBox" class="status hidden"></div>
+        <div id="scanResults" class="scan-results"></div>
+      </div>
     </div>
 
     <script src="popup.js"></script>

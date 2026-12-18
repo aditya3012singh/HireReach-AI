@@ -39,6 +39,13 @@ export async function generateOutreachEmail(req: GenerateEmailRequest): Promise<
       matchScore: typeof parsed.matchScore === 'number' ? Math.min(100, Math.max(10, parsed.matchScore)) : 88,
       missingSkills: parsed.missingSkills || [],
       followUpPreview: parsed.followUpPreview || '',
+      whatsappPitch:
+        parsed.whatsappPitch ||
+        `Hi${req.recipientName ? ` ${req.recipientName}` : ''}, I'm ${req.senderName || 'Aditya Singh'} — saw ${req.companyName || 'your'}'s ${req.jobTitle || 'SDE Intern'} opening. Sharing my resume PDF here—would love to connect!`,
+      linkedinNote: (
+        parsed.linkedinNote ||
+        `Hi${req.recipientName ? ` ${req.recipientName}` : ''}, saw ${req.companyName || 'your'}'s ${req.jobTitle || 'SDE Intern'} post—would love to connect regarding an SDE Intern role!`
+      ).slice(0, 295),
       isMockFallback: false,
     };
   } catch (err: unknown) {

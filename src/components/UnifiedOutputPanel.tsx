@@ -25,7 +25,11 @@ interface UnifiedOutputPanelProps {
   recipientName: string;
   companyName: string;
   jobTitle: string;
+  jobDescription?: string;
   mode: OutreachMode;
+  replyToMessageId?: string;
+  followUpOfId?: string;
+  extractedPhones?: string[];
   gmailUser: string;
   gmailAppPassword: string;
   onEmailSent: () => void;
@@ -44,7 +48,11 @@ export function UnifiedOutputPanel({
   recipientName,
   companyName,
   jobTitle,
+  jobDescription,
   mode,
+  replyToMessageId,
+  followUpOfId,
+  extractedPhones = [],
   gmailUser,
   gmailAppPassword,
   onEmailSent,
@@ -154,7 +162,11 @@ export function UnifiedOutputPanel({
               recipientName={recipientName}
               companyName={companyName}
               jobTitle={jobTitle}
+              jobDescription={jobDescription}
               mode={mode}
+              replyToMessageId={replyToMessageId}
+              followUpOfId={followUpOfId}
+              extractedPhones={extractedPhones}
               tailoredPdfName={tailorResult?.pdfFileName}
               tailoredPdfBase64={tailorResult?.pdfBase64}
               masterPdfName={masterPdfName}

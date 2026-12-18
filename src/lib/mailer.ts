@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import { ApplicationLog, SendEmailRequest } from '@/types';
-import { appendApplication, resolvePdfPath } from './storage';
+import { appendApplication, getApplications, resolvePdfPath, saveApplications } from './storage';
 
 export async function sendOutreachEmail(req: SendEmailRequest): Promise<{
   messageId: string;
@@ -70,6 +70,12 @@ export async function sendOutreachEmail(req: SendEmailRequest): Promise<{
     subject: req.subject.trim(),
     text: req.body,
     attachments,
+    ...(req.replyToMessageId
+      ? {
+          inReplyTo: req.replyToMessageId,
+          references: [req.replyToMessageId],
+        }
+      : {}),
   });
 
   const now = new Date();
@@ -81,6 +87,7 @@ export async function sendOutreachEmail(req: SendEmailRequest): Promise<{
     followUpDueAt: followUpDate.toISOString(),
     companyName: req.companyName || 'Target Company',
     jobTitle: req.jobTitle || 'Target Role',
+    jobDescription: req.jobDescription ? req.jobDescription.slice(0, 4000) : undefined,
     mode: req.mode || 'recruiter',
     recipientName: req.recipientName || '',
     recipientEmail: req.to.trim(),
@@ -89,9 +96,18 @@ export async function sendOutreachEmail(req: SendEmailRequest): Promise<{
     attachmentFileName: attachedName,
     status: req.mode === 'follow_up' ? 'follow_up_sent' : 'sent',
     messageId: info.messageId,
+    followUpOfId: req.followUpOfId || undefined,
   };
 
-  await appendApplication(application);
+  if (req.followUpOfId) {
+    const existing = await getApplications();
+    const marked = existing.map((a) =>
+      a.id === req.followUpOfId ? { ...a, status: 'follow_up_sent' as const } : a
+    );
+    await saveApplications([application, ...marked]);
+  } else {
+    await appendApplication(application);
+  }
 
   return {
     messageId: info.messageId,

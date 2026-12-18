@@ -398,6 +398,113 @@
       lastPromptedJobKey = jobKey;
       showFollowUpPrompt();
     }
+    injectFeedPitchPills();
+  }
+
+  function injectFeedPitchPills() {
+    const path = window.location.pathname;
+    if (!path.includes('/feed') && !path.includes('/search/results/content') && !path.includes('/posts')) {
+      return;
+    }
+
+    const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+    const noisePrefixes = ['noreply@', 'no-reply@', 'donotreply@', 'mailer-daemon@'];
+    const cards = document.querySelectorAll(
+      'div[data-urn*="activity"], div[data-urn*="ugcPost"], .feed-shared-update-v2, article[data-urn]'
+    );
+
+    for (const card of cards) {
+      if (card.getAttribute('data-hirereach-pill') === '1') continue;
+      card.setAttribute('data-hirereach-pill', '1');
+
+      const rawText = (card.innerText || '').trim();
+      if (rawText.length < 40) continue;
+
+      const mailtoEmails = Array.from(card.querySelectorAll('a[href^="mailto:"]'))
+        .map((a) => (a.getAttribute('href') || '').replace(/^mailto:/i, '').split('?')[0].trim())
+        .filter(Boolean);
+
+      const regexEmails = (rawText.match(emailRegex) || []).filter((e) => {
+        const lowerEmail = e.toLowerCase();
+        if (lowerEmail.startsWith('mailto') && mailtoEmails.some((m) => lowerEmail === `mailto${m.toLowerCase()}`)) {
+          return false;
+        }
+        return true;
+      });
+
+      const validEmails = Array.from(new Set([...mailtoEmails, ...regexEmails])).filter((e) => {
+        const l = e.toLowerCase();
+        return !noisePrefixes.some((p) => l.startsWith(p)) && !l.endsWith('@example.com');
+      });
+      if (validEmails.length === 0) continue;
+
+      const lower = rawText.toLowerCase();
+      if (/\b(us\s+it\s+recruiter|bench\s+sales|c2c|opt\/cpt|training\s+fee)\b/i.test(lower)) {
+        continue;
+      }
+
+      const bar = document.createElement('div');
+      bar.style.cssText =
+        'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;margin:6px 12px 10px;border-radius:10px;background:#fafafa;border:1px solid #e4e4e7;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;';
+
+      const info = document.createElement('span');
+      info.style.cssText = 'font-size:11.5px;color:#3f3f46;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      info.textContent = `Detected email: ${validEmails[0]}`;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '⚡ Pitch Intern';
+      btn.style.cssText =
+        'padding:5px 10px;border:none;border-radius:8px;background:#18181b;color:#ffffff;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0;';
+
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        btn.disabled = true;
+        btn.textContent = 'Opening HireReach…';
+
+        const authorEl = card.querySelector(
+          '.update-components-actor__title span[aria-hidden="true"], .update-components-actor__name span[aria-hidden="true"], .feed-shared-actor__name'
+        );
+        const authorName = ((authorEl && (authorEl.innerText || authorEl.textContent)) || '')
+          .split('\n')[0]
+          .trim();
+        const textEl = card.querySelector(
+          '.feed-shared-update-v2__description, .update-components-text, .feed-shared-inline-show-more-text'
+        );
+        const postText = ((textEl && textEl.innerText) || rawText).slice(0, 6000).trim();
+        const postLink = card.querySelector('a[href*="/feed/update/"]');
+
+        try {
+          chrome.runtime.sendMessage(
+            {
+              type: 'HIREREACH_INTAKE',
+              payload: {
+                kind: 'post',
+                url: (postLink && postLink.href) || window.location.href,
+                authorName,
+                text: postText,
+              },
+            },
+            (resp) => {
+              if (resp?.ok) {
+                btn.textContent = 'Opened ✓';
+                btn.style.background = '#059669';
+              } else {
+                btn.disabled = false;
+                btn.textContent = 'Retry ⚡';
+              }
+            }
+          );
+        } catch {
+          btn.disabled = false;
+          btn.textContent = 'Refresh & retry';
+        }
+      };
+
+      bar.appendChild(info);
+      bar.appendChild(btn);
+      card.appendChild(bar);
+    }
   }
 
   const observer = new MutationObserver(checkAndPrompt);

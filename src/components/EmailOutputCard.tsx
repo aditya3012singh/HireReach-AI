@@ -15,6 +15,8 @@ import {
   Send,
   Paperclip,
   CheckCircle2,
+  MessageCircle,
+  UserPlus,
 } from 'lucide-react';
 
 interface EmailOutputCardProps {
@@ -23,7 +25,11 @@ interface EmailOutputCardProps {
   recipientName?: string;
   companyName?: string;
   jobTitle?: string;
+  jobDescription?: string;
   mode: OutreachMode;
+  replyToMessageId?: string;
+  followUpOfId?: string;
+  extractedPhones?: string[];
   tailoredPdfName?: string;
   tailoredPdfBase64?: string;
   masterPdfName?: string | null;
@@ -39,7 +45,11 @@ export function EmailOutputCard({
   recipientName = '',
   companyName = '',
   jobTitle = '',
+  jobDescription = '',
   mode,
+  replyToMessageId,
+  followUpOfId,
+  extractedPhones = [],
   tailoredPdfName,
   tailoredPdfBase64,
   masterPdfName,
@@ -53,7 +63,11 @@ export function EmailOutputCard({
   const [copiedSubject, setCopiedSubject] = useState(false);
   const [copiedBody, setCopiedBody] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
+  const [copiedExtra, setCopiedExtra] = useState<'wa' | 'li' | null>(null);
   const [showFollowUp, setShowFollowUp] = useState(false);
+  const [showDirectDm, setShowDirectDm] = useState(false);
+  const [whatsappText, setWhatsappText] = useState(emailData.whatsappPitch || '');
+  const [linkedinText, setLinkedinText] = useState(emailData.linkedinNote || '');
 
   const [attachmentChoice, setAttachmentChoice] = useState<string | null>(null);
   const selectedAttachment = attachmentChoice ?? tailoredPdfName ?? masterPdfName ?? '';
@@ -124,8 +138,11 @@ export function EmailOutputCard({
           gmailAppPassword,
           companyName,
           jobTitle,
+          jobDescription,
           recipientName,
           mode,
+          replyToMessageId,
+          followUpOfId,
         }),
       });
       const data = await res.json();
@@ -402,6 +419,127 @@ export function EmailOutputCard({
               >
                 <Copy className="w-3 h-3" /> Copy follow-up note
               </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* WhatsApp Pitch & 300-Char LinkedIn Connection Note */}
+      {(whatsappText || linkedinText) && (
+        <div className="border border-zinc-200 rounded-xl bg-zinc-50 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowDirectDm(!showDirectDm)}
+            className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-medium text-zinc-700 hover:text-zinc-950 transition"
+          >
+            <div className="flex items-center gap-2">
+              <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+              <span>WhatsApp Pitch &amp; LinkedIn Connect Note (≤ 300 chars)</span>
+            </div>
+            {showDirectDm ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+
+          {showDirectDm && (
+            <div className="px-4 pb-4 pt-3 border-t border-zinc-200 bg-white space-y-3.5 text-xs">
+              {whatsappText && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-zinc-800 flex items-center gap-1.5">
+                      <MessageCircle className="w-3.5 h-3.5 text-emerald-600" /> WhatsApp Pitch
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(whatsappText);
+                        setCopiedExtra('wa');
+                        setTimeout(() => setCopiedExtra(null), 1800);
+                      }}
+                      className="text-[11px] text-zinc-600 hover:text-zinc-900 flex items-center gap-1"
+                    >
+                      {copiedExtra === 'wa' ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-600" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" /> Copy WhatsApp
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={whatsappText}
+                    onChange={(e) => setWhatsappText(e.target.value)}
+                    className="w-full bg-zinc-50 border border-zinc-200 rounded-lg p-2.5 text-xs text-zinc-800 focus:bg-white focus:outline-none focus:border-zinc-900 resize-y"
+                  />
+                  {extractedPhones.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {extractedPhones.map((phone) => {
+                        const digits = phone.replace(/[^\d]/g, '');
+                        const waDigits = digits.length === 10 ? `91${digits}` : digits;
+                        return (
+                          <a
+                            key={phone}
+                            href={`https://wa.me/${waDigits}?text=${encodeURIComponent(whatsappText)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-medium transition"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            <span>Send Pre-filled on WhatsApp ({phone})</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {linkedinText && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-zinc-800 flex items-center gap-1.5">
+                      <UserPlus className="w-3.5 h-3.5 text-sky-700" /> LinkedIn Connection Note
+                      <span
+                        className={`text-[10px] font-normal px-1.5 py-0.5 rounded-full border ${
+                          linkedinText.length <= 300
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}
+                      >
+                        {linkedinText.length}/300
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(linkedinText);
+                        setCopiedExtra('li');
+                        setTimeout(() => setCopiedExtra(null), 1800);
+                      }}
+                      className="text-[11px] text-zinc-600 hover:text-zinc-900 flex items-center gap-1"
+                    >
+                      {copiedExtra === 'li' ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-600" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" /> Copy Note
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={linkedinText}
+                    onChange={(e) => setLinkedinText(e.target.value)}
+                    className="w-full bg-zinc-50 border border-zinc-200 rounded-lg p-2.5 text-xs text-zinc-800 focus:bg-white focus:outline-none focus:border-zinc-900 resize-y"
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>

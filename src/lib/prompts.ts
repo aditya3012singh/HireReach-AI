@@ -21,21 +21,32 @@ CRITICAL RULES:
    - 'hiring_manager': Value-first, problem-solver mindset, mentions how the candidate can hit the ground running on specific challenges the team faces.
    - 'follow_up': Ultra-short (under 50 words), courteous 4-day bump referencing the previous note with a quick additional proof point or question.
 5. HONESTY & SKILL BRIDGING: NEVER claim the candidate knows a programming language, framework, or tool (e.g., Golang, Rust, Kubernetes) that is not explicitly present in their resume. If the JD asks for a tool not in the resume, highlight closely transferable systems experience from the resume instead (e.g., high-concurrency Node.js/TypeScript, Kafka, Docker, Redis distributed locking) and list the missing skill in "missingSkills".
-6. JSON OUTPUT ONLY: You must return valid JSON matching the exact schema specified.`;
+6. SDE INTERN-ONLY & INTERN-PIVOT STRATEGY: The candidate is seeking SDE Intern roles (including 3-6 month Intern-to-FTE sprints).
+   - If IS_INTERN_PIVOT is YES: The posted role is not explicitly an internship. Acknowledge their posted opening honestly, pitch the candidate for an SDE Intern / Intern-to-FTE trial sprint with immediate availability and matching stack execution, highlight only 1-2 relevant metrics/projects from the resume (plus the single most relevant live/GitHub link if present), and end with a low-friction two-way-door CTA (e.g. open to a 10-min chat or a short trial task even if an intern req isn't formally open).
+   - If RECIPIENT_ROLE_TYPE is founder_cto: Keep body crisp (75-95 words), zero corporate HR fluff, focus on shipping speed and 1 concrete project/metric.
+   - Make "followUpPreview" a value-drop follow-up (referencing their stack / willingness to do a trial task or share a demo), not a generic bump.
+7. SINGLE PROOF-OF-WORK LINK: If BEST MATCHING PROJECT is provided below, naturally include ONLY that single project's exact name and URL once (never list 3-4 links).
+8. JSON OUTPUT ONLY: You must return valid JSON matching the exact schema specified.`;
 }
 
 export function buildUserPrompt(req: GenerateEmailRequest): string {
   const recipient = req.recipientName ? req.recipientName : (req.mode === 'recruiter' ? 'Hiring Team' : 'there');
   const role = req.recipientRole ? ` (${req.recipientRole})` : '';
+  const targetRoleLabel = req.isInternPivot
+    ? `SDE Intern / Intern-to-FTE (pivoting from posted role: ${req.originalPostedRole || req.jobTitle || 'SDE Opening'})`
+    : req.jobTitle || 'SDE Intern';
 
   return `Generate an outreach email based on the following context:
 
 TARGET OUTREACH MODE: ${req.mode.toUpperCase()}
 TONE PREFERENCE: ${req.tone || 'concise'}
+IS_INTERN_PIVOT: ${req.isInternPivot ? 'YES' : 'NO'}
+RECIPIENT_ROLE_TYPE: ${req.recipientRoleType || 'hr'}
 
 CANDIDATE INFO:
 - Name: ${req.senderName || '[Candidate Name]'}
 - Email: ${req.senderEmail || '[Candidate Email]'}
+- Target Role Seeking: SDE Intern (3-6 months / Intern-to-FTE)
 - Resume Summary / Content:
 """
 ${req.resumeText || 'No resume text provided. Highlight general software engineering/product strength based on JD.'}
@@ -43,7 +54,8 @@ ${req.resumeText || 'No resume text provided. Highlight general software enginee
 
 TARGET COMPANY & ROLE:
 - Company: ${req.companyName || 'Target Company'}
-- Job Title: ${req.jobTitle || 'Target Role'}
+- Effective Pitch Target: ${targetRoleLabel}
+- Original Posted Title: ${req.originalPostedRole || req.jobTitle || 'Target Role'}
 - Job Description:
 """
 ${req.jobDescription || 'Standard requirements for the specified role.'}
@@ -54,6 +66,11 @@ RECIPIENT INFO:
 - Recipient Email: ${req.recipientEmail || 'Not specified'}
 - Mutual Connection / Context: ${req.connectionContext || 'None specified'}
 - Specific Notes / Instructions: ${req.customNotes || 'None'}
+${
+  req.matchedProject
+    ? `- BEST MATCHING PROJECT TO LINK (include this 1 URL): ${req.matchedProject.name} (${req.matchedProject.url}) — Stack match: ${req.matchedProject.matchedSkills.join(', ') || 'Architecture'} — Summary: ${req.matchedProject.highlight}`
+    : ''
+}
 
 RESPONSE FORMAT:
 Return a valid, parseable JSON object with the following fields:
@@ -73,7 +90,9 @@ Return a valid, parseable JSON object with the following fields:
   "missingSkills": [
     "Optional skill or requirement from JD not explicitly found in resume"
   ],
-  "followUpPreview": "A 1-2 sentence gentle follow-up note to send 4-5 days later if no reply"
+  "followUpPreview": "A 1-2 sentence gentle follow-up note to send 4-5 days later if no reply",
+  "whatsappPitch": "A crisp 35-45 word WhatsApp message introducing Aditya Singh for this SDE Intern / Intern-to-FTE opportunity with top matched stack + note that resume PDF is attached",
+  "linkedinNote": "Friendly <=280-character LinkedIn connection request note mentioning their role/team and candidate's relevant stack"
 }`;
 }
 
@@ -141,23 +160,42 @@ export function generateSmartFallback(req: GenerateEmailRequest, fallbackReason?
   const recipientName = req.recipientName || (req.mode === 'recruiter' ? 'Hiring Team' : 'there');
   const company = req.companyName || 'your team';
   const rawRole = req.jobTitle?.trim();
-  const role = rawRole || 'open position';
-  const rolePhrase = rawRole ? `the ${rawRole} opening` : 'the open position';
+  const role = rawRole || 'SDE Intern';
+  const rolePhrase = rawRole ? `the ${rawRole} opening` : 'the engineering opening';
   const match = computeResumeJdMatch(req);
   const matchedSnippet =
     match.matched.length > 0
       ? `My hands-on experience with ${match.matched.slice(0, 4).join(', ')} directly supports what your team is building.`
       : `Based on the role requirements, my background in backend systems, REST APIs, and production performance optimization aligns well.`;
 
+  const projectProofLine = req.matchedProject
+    ? ` Feel free to glance at ${req.matchedProject.name} (${req.matchedProject.url}) for relevant production code.`
+    : '';
+
+  const stackTag = match.matched.length > 0 ? match.matched.slice(0, 3).join(', ') : 'Node.js, React, PostgreSQL';
+  const defaultWhatsappPitch = `Hi${req.recipientName ? ` ${req.recipientName}` : ''}, I'm ${candidateName} — saw ${company}'s post for ${role}. I'm seeking an SDE Intern role and have hands-on experience in ${stackTag}. Sharing my resume PDF here—would love to connect!`;
+  const rawLinkedinNote = `Hi${req.recipientName ? ` ${req.recipientName}` : ''}, saw ${company}'s ${role} post. I build with ${stackTag} & would love to connect regarding an SDE Intern opportunity!`;
+  const defaultLinkedinNote = rawLinkedinNote.length > 290 ? `${rawLinkedinNote.slice(0, 287)}...` : rawLinkedinNote;
+
+  const pivotIntro = req.isInternPivot
+    ? `I saw ${rolePhrase} at ${company}. While that posting targets a full-time engineer, I'm actively seeking a 3–6 month SDE Intern (or Intern-to-FTE) role and can contribute immediately on your stack.`
+    : req.connectionContext
+      ? `${req.connectionContext} `
+      : `I noticed ${rolePhrase} at ${company} and wanted to reach out directly.`;
+
   const baseHighlights =
     match.matched.length > 0
       ? [
           `Matched ${match.matched.length} JD skills (${match.matched.slice(0, 5).join(', ')})`,
-          `Tailored hook for ${role} at ${company}`,
+          req.isInternPivot
+            ? `Intern-to-FTE pitch tailored around ${role} at ${company}`
+            : `Tailored hook for ${role} at ${company}`,
           `Concise length built for quick scanning`,
         ]
       : [
-          `Directly addresses ${role} opening at ${company}`,
+          req.isInternPivot
+            ? `Positions for SDE Intern / trial sprint around ${role}`
+            : `Directly addresses ${role} opening at ${company}`,
           `Zero fluff or robotic filler sentences`,
         ];
 
@@ -183,32 +221,46 @@ ${candidateName}`,
       matchScore: match.score,
       missingSkills: match.missing,
       followUpPreview: `Hi ${recipientName}, just checking if you had a moment to see my note regarding the ${role} role?`,
+      whatsappPitch: defaultWhatsappPitch,
+      linkedinNote: defaultLinkedinNote,
       isMockFallback: true,
       fallbackReason,
     };
   }
 
   if (req.mode === 'hiring_manager') {
+    const isFounder = req.recipientRoleType === 'founder_cto';
     return {
-      subject: `${role} - ${candidateName} (${company})`,
-      suggestedSubjectAlternatives: [
-        `Re: ${role} & backend systems at ${company}`,
-        `${candidateName} - ${role} application`,
-      ],
+      subject: req.isInternPivot
+        ? `SDE Intern / Trial Sprint (re: ${role}) - ${candidateName}`
+        : `${role} - ${candidateName} (${company})`,
+      suggestedSubjectAlternatives: req.isInternPivot
+        ? [
+            `SDE Intern for ${company} (available immediately)`,
+            `${candidateName} — SDE Intern inquiry re: ${role}`,
+          ]
+        : [
+            `Re: ${role} & backend systems at ${company}`,
+            `${candidateName} - ${role} application`,
+          ],
       body: `Hi ${recipientName},
 
-I came across ${rolePhrase} at ${company} and wanted to reach out directly.
+${pivotIntro}
 
-${matchedSnippet} I enjoy diving into high-throughput architecture, eliminating latency bottlenecks, and shipping reliable production code.
+${matchedSnippet}${projectProofLine}${isFounder ? ' Happy to jump onto real tickets or a quick trial sprint so you can see my shipping speed firsthand.' : ' I enjoy diving into high-throughput architecture, eliminating latency bottlenecks, and shipping reliable production code.'}
 
-I've attached my resume and would welcome 10 minutes this week to discuss how I could contribute to your team.
+I've attached my resume—would you be open to a quick 10-minute chat this week if there's room for an SDE Intern?
 
 Best,
 ${candidateName}`,
       matchHighlights: baseHighlights,
       matchScore: match.score,
       missingSkills: match.missing,
-      followUpPreview: `Hi ${recipientName}, bumping this briefly in case it got buried. Still very interested in the ${role} role at ${company}!`,
+      followUpPreview: req.isInternPivot
+        ? `Hi ${recipientName}, quick follow-up—happy to take on a small engineering task or 1-week trial around ${company}'s stack if you're open to an SDE Intern.`
+        : `Hi ${recipientName}, bumping this briefly in case it got buried. Still very interested in the ${role} role at ${company}!`,
+      whatsappPitch: defaultWhatsappPitch,
+      linkedinNote: defaultLinkedinNote,
       isMockFallback: true,
       fallbackReason,
     };
@@ -236,6 +288,8 @@ ${candidateName}`,
       matchScore: match.score,
       missingSkills: match.missing,
       followUpPreview: `Ready to send 4-5 business days after your initial outreach.`,
+      whatsappPitch: defaultWhatsappPitch,
+      linkedinNote: defaultLinkedinNote,
       isMockFallback: true,
       fallbackReason,
     };
@@ -243,27 +297,38 @@ ${candidateName}`,
 
   // Default: Recruiter mode
   return {
-    subject: rawRole
-      ? `Application for ${rawRole} - ${candidateName}`
-      : `Application for Open Role - ${candidateName}`,
-    suggestedSubjectAlternatives: [
-      `${candidateName} - ${role} candidate (${company})`,
-      `${role} application: ${candidateName}`,
-    ],
+    subject: req.isInternPivot
+      ? `SDE Intern Inquiry (re: ${role}) - ${candidateName}`
+      : rawRole
+        ? `Application for ${rawRole} - ${candidateName}`
+        : `Application for SDE Intern - ${candidateName}`,
+    suggestedSubjectAlternatives: req.isInternPivot
+      ? [
+          `${candidateName} - SDE Intern / Intern-to-FTE (${company})`,
+          `Re: ${role} — Open to an SDE Intern? (${candidateName})`,
+        ]
+      : [
+          `${candidateName} - ${role} candidate (${company})`,
+          `${role} application: ${candidateName}`,
+        ],
     body: `Hi ${recipientName},
 
-${req.connectionContext ? `${req.connectionContext} ` : `I noticed ${rolePhrase} at ${company} and wanted to apply directly. `}
+${pivotIntro}
 
-${matchedSnippet}
+${matchedSnippet}${projectProofLine}
 
-I've attached my resume with project and internship details. Are you open to a brief 10-minute screening call this week to see if my background fits what your team needs?
+I've attached my resume with project and internship details.${req.isInternPivot ? ' Even if an intern role is not formally listed yet, would you be open to keeping me in mind or having a quick 10-minute chat?' : ' Are you open to a brief 10-minute screening call this week to see if my background fits what your team needs?'}
 
 Best regards,
 ${candidateName}`,
     matchHighlights: baseHighlights,
     matchScore: match.score,
     missingSkills: match.missing,
-    followUpPreview: `Hi ${recipientName}, just following up on the ${role} opening at ${company}. Let me know if you need any additional details!`,
+    followUpPreview: req.isInternPivot
+      ? `Hi ${recipientName}, following up briefly—I'm available immediately for a 3–6 month SDE Intern sprint if ${company} has any bandwidth.`
+      : `Hi ${recipientName}, just following up on the ${role} opening at ${company}. Let me know if you need any additional details!`,
+    whatsappPitch: defaultWhatsappPitch,
+    linkedinNote: defaultLinkedinNote,
     isMockFallback: true,
     fallbackReason,
   };

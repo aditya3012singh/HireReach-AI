@@ -1,7 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { DiscoveredJob, ParsedHiringPost } from '@/types';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  BatchPostItem,
+  DiscoveredJob,
+  ParsedHiringPost,
+  ScannedFeedPost,
+} from '@/types';
 import {
   Search,
   Globe,
@@ -15,12 +20,14 @@ import {
   Loader2,
   Clock,
   MessageSquareText,
+  RefreshCw,
 } from 'lucide-react';
 
 interface JobDiscoveryTabProps {
   apiKey?: string;
   onAutoPrepareJob: (job: DiscoveredJob) => void;
   onAutoPrepareParsedPost: (parsed: ParsedHiringPost) => void;
+  onBatchLaunch?: (items: BatchPostItem[]) => void;
 }
 
 const POPULAR_GREENHOUSE_BOARDS = ['stripe', 'figma', 'vercel', 'discord', 'coinbase', 'databricks'];
@@ -48,6 +55,7 @@ export function JobDiscoveryTab({
   apiKey,
   onAutoPrepareJob,
   onAutoPrepareParsedPost,
+  onBatchLaunch,
 }: JobDiscoveryTabProps) {
   const [nowMs] = useState(() => Date.now());
   const [source, setSource] = useState<'remotive' | 'greenhouse' | 'lever'>('remotive');
@@ -62,9 +70,32 @@ export function JobDiscoveryTab({
 
   const [results, setResults] = useState<DiscoveredJob[]>([]);
   const [queue, setQueue] = useState<DiscoveredJob[]>([]);
+  const [feedQueue, setFeedQueue] = useState<ScannedFeedPost[]>([]);
+  const [feedStorageBackend, setFeedStorageBackend] = useState('');
+  const [showSeniorFeed, setShowSeniorFeed] = useState(false);
+  const [expandedFeedId, setExpandedFeedId] = useState<string | null>(null);
+  const [selectedFeedIds, setSelectedFeedIds] = useState<Set<string>>(() => new Set());
+  const [pitchingFeedId, setPitchingFeedId] = useState<string | null>(null);
+  const [loadingFeed, setLoadingFeed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState('');
+
+  const loadFeedQueue = useCallback(async () => {
+    setLoadingFeed(true);
+    try {
+      const res = await fetch('/api/feed-queue');
+      if (res.ok) {
+        const data = await res.json();
+        setFeedQueue(Array.isArray(data.queue) ? data.queue : []);
+        if (data.storageBackend) setFeedStorageBackend(data.storageBackend);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingFeed(false);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -74,6 +105,17 @@ export function JobDiscoveryTab({
         if (active && data) setQueue(data.jobs || []);
       })
       .catch(() => {});
+
+    fetch('/api/feed-queue')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) {
+          setFeedQueue(Array.isArray(data.queue) ? data.queue : []);
+          if (data.storageBackend) setFeedStorageBackend(data.storageBackend);
+        }
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
     };
@@ -173,8 +215,269 @@ export function JobDiscoveryTab({
     }
   };
 
+  const handleDeleteFeedItem = async (id: string) => {
+    setSelectedFeedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    setFeedQueue((prev) => prev.filter((item) => item.id !== id));
+    try {
+      const res = await fetch(`/api/feed-queue?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFeedQueue(Array.isArray(data.queue) ? data.queue : []);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleClearFeedQueue = async () => {
+    setSelectedFeedIds(new Set());
+    setFeedQueue([]);
+    try {
+      await fetch('/api/feed-queue?clear=1', { method: 'DELETE' });
+    } catch {
+      // ignore
+    }
+  };
+
+  const handlePitchFeedItem = async (item: ScannedFeedPost) => {
+    setError('');
+    setPitchingFeedId(item.id);
+    try {
+      const res = await fetch('/api/parse-post', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          postText: item.text,
+          authorName: item.authorName || '',
+          apiKey,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to parse post');
+      onAutoPrepareParsedPost(data as ParsedHiringPost);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to load post in Studio');
+    } finally {
+      setPitchingFeedId(null);
+    }
+  };
+
+  const visibleFeed = feedQueue.filter(
+    (item) =>
+      showSeniorFeed || item.category === 'direct_intern' || item.category === 'convertible_sde'
+  );
+
   return (
     <div className="space-y-6">
+      {/* Synced Scanned LinkedIn Feed Posts (from Extension / Upstash Redis) */}
+      <div className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-200">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base sm:text-lg font-bold text-zinc-900">
+                Scanned LinkedIn Feed Queue ({visibleFeed.length})
+              </h2>
+              {feedStorageBackend && (
+                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-600 border border-zinc-200">
+                  {feedStorageBackend}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              Synced from your Chrome Extension scans—review posts, delete unwanted ones, or batch prepare from any device.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs text-zinc-700 cursor-pointer mr-1">
+              <input
+                type="checkbox"
+                checked={showSeniorFeed}
+                onChange={(e) => setShowSeniorFeed(e.target.checked)}
+                className="w-3.5 h-3.5 rounded accent-zinc-900"
+              />
+              <span>Show Senior / Unrelated ({feedQueue.length - feedQueue.filter((i) => i.category === 'direct_intern' || i.category === 'convertible_sde').length})</span>
+            </label>
+
+            <button
+              type="button"
+              onClick={loadFeedQueue}
+              disabled={loadingFeed}
+              className="px-2.5 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 border border-zinc-200 text-xs font-medium flex items-center gap-1 transition"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingFeed ? 'animate-spin' : ''}`} />
+              <span>Sync</span>
+            </button>
+
+            {onBatchLaunch && selectedFeedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const chosen = visibleFeed
+                    .filter((i) => selectedFeedIds.has(i.id))
+                    .slice(0, 10)
+                    .map((i) => ({
+                      id: i.id,
+                      url: i.url,
+                      authorName: i.authorName,
+                      email: i.email,
+                      category:
+                        i.category === 'unrelated_track' ? ('convertible_sde' as const) : i.category,
+                      text: i.text,
+                    }));
+                  if (chosen.length > 0) onBatchLaunch(chosen);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Batch Prepare ({selectedFeedIds.size}) →</span>
+              </button>
+            )}
+
+            {feedQueue.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearFeedQueue}
+                className="text-xs text-zinc-500 hover:text-rose-600 underline ml-1"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
+        {visibleFeed.length === 0 ? (
+          <div className="p-6 rounded-xl bg-zinc-50 border border-dashed border-zinc-300 text-center text-xs text-zinc-500">
+            {feedQueue.length === 0
+              ? 'No scanned LinkedIn feed posts queued yet. Use "Scan Feed" in the HireReach Chrome Extension to sync matching posts here.'
+              : 'All currently visible posts are filtered as Senior / Non-SDE Track. Check "Show Senior / Unrelated" above to inspect them.'}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {visibleFeed.map((item) => {
+              const isExpanded = expandedFeedId === item.id;
+              const isPitching = pitchingFeedId === item.id;
+              const badgeCls =
+                item.category === 'direct_intern'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : item.category === 'convertible_sde'
+                    ? 'bg-sky-50 text-sky-800 border-sky-200'
+                    : item.category === 'spam_warning'
+                      ? 'bg-rose-50 text-rose-800 border-rose-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200';
+              const badgeText =
+                item.category === 'direct_intern'
+                  ? 'Direct Intern'
+                  : item.category === 'convertible_sde'
+                    ? 'SDE → Intern-Pivot'
+                    : item.category === 'spam_warning'
+                      ? 'Flagged'
+                      : 'Senior / Non-SDE';
+
+              return (
+                <div
+                  key={item.id}
+                  className="border border-zinc-200 rounded-xl p-3.5 bg-zinc-50/50 space-y-2.5 flex flex-col justify-between"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <label className="flex items-center gap-2 text-xs font-semibold text-zinc-900 cursor-pointer min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={selectedFeedIds.has(item.id)}
+                          onChange={(e) =>
+                            setSelectedFeedIds((prev) => {
+                              const next = new Set(prev);
+                              if (e.target.checked) next.add(item.id);
+                              else next.delete(item.id);
+                              return next;
+                            })
+                          }
+                          className="w-3.5 h-3.5 rounded accent-zinc-900 shrink-0"
+                        />
+                        <span className="truncate">{item.authorName || 'LinkedIn Hiring Post'}</span>
+                      </label>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {typeof item.fitScore === 'number' && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-white border border-zinc-200 text-zinc-700">
+                            {item.fitScore}%
+                          </span>
+                        )}
+                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${badgeCls}`}>
+                          {badgeText}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFeedItem(item.id)}
+                          className="p-1 text-zinc-400 hover:text-rose-600 rounded transition"
+                          title="Delete from synced queue"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setExpandedFeedId(isExpanded ? null : item.id)}
+                      className="w-full text-left"
+                    >
+                      {isExpanded ? (
+                        <div className="bg-white border border-zinc-200 rounded-lg p-2.5 text-xs text-zinc-700 whitespace-pre-wrap max-h-48 overflow-y-auto leading-relaxed">
+                          {item.text || item.snippet}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-zinc-600 line-clamp-2 leading-relaxed">
+                          {item.snippet}
+                        </p>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="font-mono text-[11px] bg-white border border-zinc-200 px-2 py-0.5 rounded-md text-zinc-700 truncate">
+                      {item.email}
+                    </span>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="p-1.5 rounded-lg bg-white border border-zinc-200 text-zinc-500 hover:text-zinc-900"
+                        title="Open original post"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <button
+                        type="button"
+                        disabled={isPitching}
+                        onClick={() => handlePitchFeedItem(item)}
+                        className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium flex items-center gap-1 transition disabled:opacity-50"
+                      >
+                        {isPitching ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3 h-3" />
+                        )}
+                        <span>{isPitching ? 'Parsing…' : 'Verify & Pitch'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* LinkedIn / X Informal Hiring Post Parser */}
       <div className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-200">

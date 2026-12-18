@@ -2,6 +2,21 @@ export type OutreachMode = 'recruiter' | 'referral' | 'hiring_manager' | 'follow
 
 export type EmailTone = 'concise' | 'professional' | 'conversational';
 
+export type InternFitCategory =
+  | 'direct_intern'
+  | 'convertible_sde'
+  | 'senior_low_odds'
+  | 'spam_warning';
+
+export type RecipientRoleType = 'hr' | 'founder_cto' | 'hiring_manager' | 'peer';
+
+export interface MatchedProject {
+  name: string;
+  url: string;
+  matchedSkills: string[];
+  highlight: string;
+}
+
 export interface GenerateEmailRequest {
   mode: OutreachMode;
   jobTitle: string;
@@ -11,11 +26,15 @@ export interface GenerateEmailRequest {
   recipientName?: string;
   recipientEmail?: string;
   recipientRole?: string;
+  recipientRoleType?: RecipientRoleType;
   connectionContext?: string;
   senderName?: string;
   senderEmail?: string;
   tone?: EmailTone;
   customNotes?: string;
+  isInternPivot?: boolean;
+  originalPostedRole?: string;
+  matchedProject?: MatchedProject;
   apiKey?: string;
 }
 
@@ -27,6 +46,8 @@ export interface GenerateEmailResponse {
   missingSkills?: string[];
   suggestedSubjectAlternatives: string[];
   followUpPreview?: string;
+  whatsappPitch?: string;
+  linkedinNote?: string;
   isMockFallback?: boolean;
   fallbackReason?: string;
 }
@@ -63,8 +84,11 @@ export interface SendEmailRequest {
   gmailAppPassword?: string;
   companyName?: string;
   jobTitle?: string;
+  jobDescription?: string;
   recipientName?: string;
   mode?: OutreachMode;
+  replyToMessageId?: string;
+  followUpOfId?: string;
 }
 
 export type ApplicationStatus = 'sent' | 'follow_up_sent' | 'replied' | 'interview' | 'rejected';
@@ -75,6 +99,7 @@ export interface ApplicationLog {
   followUpDueAt: string;
   companyName: string;
   jobTitle: string;
+  jobDescription?: string;
   mode: OutreachMode;
   recipientName: string;
   recipientEmail: string;
@@ -83,6 +108,45 @@ export interface ApplicationLog {
   attachmentFileName?: string;
   status: ApplicationStatus;
   messageId?: string;
+  followUpOfId?: string;
+}
+
+export interface InterviewPrepBrief {
+  companyName: string;
+  jobTitle: string;
+  overview: string;
+  talkingPoints: string[];
+  likelyQuestions: { question: string; angle: string }[];
+  questionsToAsk: string[];
+  matchedProjects: MatchedProject[];
+  usedFallback?: boolean;
+}
+
+export interface BatchPostItem {
+  id?: string;
+  url: string;
+  authorName?: string;
+  email?: string;
+  category?: InternFitCategory;
+  text: string;
+}
+
+export interface ScannedFeedPost {
+  id: string;
+  urn?: string;
+  url: string;
+  authorName: string;
+  email: string;
+  category: InternFitCategory | 'unrelated_track';
+  fitScore?: number;
+  snippet: string;
+  text: string;
+  scannedAt: string;
+}
+
+export interface FeedScanState {
+  queue: ScannedFeedPost[];
+  dismissedIds: string[];
 }
 
 export interface EmailCandidate {
@@ -122,6 +186,12 @@ export interface ParsedHiringPost {
   jobId?: string;
   location?: string;
   recommendedMode: OutreachMode;
+  recipientRoleType?: RecipientRoleType;
+  internFitCategory?: InternFitCategory;
+  internFitReason?: string;
+  yearsRequired?: string;
+  isInternPivot?: boolean;
+  originalPostedRole?: string;
   toneUsed?: EmailTone;
   connectionContext: string;
   jobDescription: string;

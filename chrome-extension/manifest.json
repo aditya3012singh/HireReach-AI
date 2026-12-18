@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "HireReach AI — 1-Click Job & Post Grabber",
-  "version": "1.1.0",
-  "description": "Grab any LinkedIn hiring post, Easy Apply job + hiring team recruiter, or X post in 1 click to tailor your LaTeX resume and draft an email in HireReach AI.",
+  "version": "1.3.0",
+  "description": "Scan LinkedIn feeds with stack-fit scoring, inline Pitch Intern pills, Redis sent-tracker sync, batch Autopilot queue, and Easy Apply follow-ups.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": ["http://localhost:3000/*", "http://127.0.0.1:3000/*", "https://*/*"],
   "background": {

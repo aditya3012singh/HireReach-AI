@@ -3,16 +3,29 @@ import { ApplicationStatus } from '@/types';
 import { requireAppAuth } from '@/lib/auth';
 import { getApplications, saveApplications } from '@/lib/storage';
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-hirereach-key',
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export async function GET(req: NextRequest) {
-  const authErr = requireAppAuth(req);
+  const authErr = requireAppAuth(req, CORS_HEADERS);
   if (authErr) return authErr;
 
   try {
     const applications = await getApplications();
-    return NextResponse.json({ applications });
+    return NextResponse.json({ applications }, { headers: CORS_HEADERS });
   } catch (error: unknown) {
     console.error('Error reading applications:', error);
-    return NextResponse.json({ error: 'Failed to load applications' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Failed to load applications' },
+      { status: 500, headers: CORS_HEADERS }
+    );
   }
 }
 

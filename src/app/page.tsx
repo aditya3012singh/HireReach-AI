@@ -11,6 +11,8 @@ import {
   DiscoveredJob,
   ParsedHiringPost,
   FindEmailResponse,
+  RecipientRoleType,
+  BatchPostItem,
 } from '@/types';
 import { Header, ActiveTab } from '@/components/Header';
 import { OutreachModeSelector } from '@/components/OutreachModeSelector';
@@ -22,6 +24,7 @@ import { MasterResumeTab } from '@/components/MasterResumeTab';
 import { ApplicationsTrackerTab } from '@/components/ApplicationsTrackerTab';
 import { AuthGate } from '@/components/AuthGate';
 import { VerificationPreview } from '@/components/VerificationPreview';
+import { BatchQueuePanel } from '@/components/BatchQueuePanel';
 import {
   Sparkles,
   Upload,
@@ -51,7 +54,12 @@ export default function HomePage() {
   const [recipientName, setRecipientName] = useState('');
   const [recipientEmail, setRecipientEmail] = useState('');
   const [recipientRole] = useState('');
+  const [isInternPivot, setIsInternPivot] = useState(false);
+  const [recipientRoleType, setRecipientRoleType] = useState<RecipientRoleType>('hr');
   const [connectionContext, setConnectionContext] = useState('');
+  const [replyToMessageId, setReplyToMessageId] = useState<string | undefined>(undefined);
+  const [followUpOfId, setFollowUpOfId] = useState<string | undefined>(undefined);
+  const [batchQueueItems, setBatchQueueItems] = useState<BatchPostItem[]>([]);
 
   // Job Description
   const [jobDescription, setJobDescription] = useState('');
@@ -100,6 +108,7 @@ export default function HomePage() {
 
   // Applications Tracker & Auth
   const [applications, setApplications] = useState<ApplicationLog[]>([]);
+  const [cooldownCutoffMs, setCooldownCutoffMs] = useState(0);
   const [authStatus, setAuthStatus] = useState<'checking' | 'locked' | 'unlocked'>('checking');
   const [authRequired, setAuthRequired] = useState(false);
 
@@ -107,11 +116,45 @@ export default function HomePage() {
     try {
       const res = await fetch('/api/applications');
       const data = await res.json();
-      if (res.ok) setApplications(data.applications || []);
+      if (res.ok) {
+        setCooldownCutoffMs(Date.now() - 30 * 24 * 60 * 60 * 1000);
+        setApplications(data.applications || []);
+      }
     } catch {
       // ignore
     }
   }, []);
+
+  const findCooldownMatch = (email?: string, company?: string): ApplicationLog | null => {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanCompany = (company || '').trim().toLowerCase();
+    const domain = cleanEmail.split('@')[1] || '';
+    const genericDomains = new Set([
+      'gmail.com',
+      'yahoo.com',
+      'outlook.com',
+      'hotmail.com',
+      'proton.me',
+      'icloud.com',
+    ]);
+    return (
+      applications.find((app) => {
+        const ts = Date.parse(app.createdAt);
+        if (cooldownCutoffMs && !Number.isNaN(ts) && ts < cooldownCutoffMs) {
+          return false;
+        }
+        const appEmail = (app.recipientEmail || '').trim().toLowerCase();
+        const appDomain = appEmail.split('@')[1] || '';
+        const appCompany = (app.companyName || '').trim().toLowerCase();
+        if (cleanEmail && appEmail && cleanEmail === appEmail) return true;
+        if (domain && !genericDomains.has(domain) && appDomain === domain) return true;
+        if (cleanCompany && cleanCompany.length >= 3 && appCompany && cleanCompany === appCompany) {
+          return true;
+        }
+        return false;
+      }) || null
+    );
+  };
 
   // Check auth status on mount
   useEffect(() => {
@@ -198,6 +241,12 @@ export default function HomePage() {
           const intakeRes = await fetch(`/api/extension-intake?${intakeQuery.toString()}`);
           if (!intakeRes.ok) return;
           const intake = await intakeRes.json();
+
+          if (intake.kind === 'batch' && Array.isArray(intake.batchItems)) {
+            setActiveTab('studio');
+            setBatchQueueItems(intake.batchItems);
+            return;
+          }
 
           const targetMode: OutreachMode = 'recruiter';
           const targetTitle = intake.jobTitle || '';
@@ -468,6 +517,8 @@ export default function HomePage() {
     setCompanyName(verified.companyName);
     setRecipientName(verified.recipientName);
     setRecipientEmail(verified.recipientEmail);
+    setIsInternPivot(Boolean(verified.isInternPivot));
+    setRecipientRoleType(verified.recipientRoleType || 'hr');
     setConnectionContext(hookWithJobId);
     if (hookWithJobId) setShowContextInput(true);
     setJobDescription(verified.jobDescription);
@@ -484,6 +535,8 @@ export default function HomePage() {
         recipientName: verified.recipientName,
         recipientEmail: verified.recipientEmail,
         connectionContext: hookWithJobId,
+        isInternPivot: Boolean(verified.isInternPivot),
+        recipientRoleType: verified.recipientRoleType || 'hr',
       });
     }
   };
@@ -496,6 +549,8 @@ export default function HomePage() {
     recipientName?: string;
     recipientEmail?: string;
     connectionContext?: string;
+    isInternPivot?: boolean;
+    recipientRoleType?: RecipientRoleType;
   }) => {
     setErrorMessage('');
     const targetTitle = (override?.jobTitle ?? jobTitle).trim();
@@ -505,6 +560,8 @@ export default function HomePage() {
     const targetRecipient = (override?.recipientName ?? recipientName).trim();
     const targetEmail = (override?.recipientEmail ?? recipientEmail).trim();
     const targetContext = (override?.connectionContext ?? connectionContext).trim();
+    const targetInternPivot = override?.isInternPivot ?? isInternPivot;
+    const targetRecipientRoleType = override?.recipientRoleType ?? recipientRoleType;
 
     if (!targetTitle && !targetJD) {
       setErrorMessage('Please provide either a Job Title or Job Description.');
@@ -515,6 +572,11 @@ export default function HomePage() {
     if (!override && /^https?:\/\/\S+$/i.test(targetJD)) {
       await parseStudioInput();
       return;
+    }
+
+    if (targetMode !== 'follow_up') {
+      setReplyToMessageId(undefined);
+      setFollowUpOfId(undefined);
     }
 
     setIsGenerating(true);
@@ -530,6 +592,9 @@ export default function HomePage() {
           recipientName: targetRecipient,
           recipientEmail: targetEmail,
           recipientRole: recipientRole.trim(),
+          recipientRoleType: targetRecipientRoleType,
+          isInternPivot: targetInternPivot,
+          originalPostedRole: targetInternPivot ? targetTitle : undefined,
           connectionContext: targetContext,
           jobDescription: targetJD,
           resumeText: resumeText.trim(),
@@ -610,11 +675,15 @@ Requirements:
     setJobTitle(app.jobTitle);
     setRecipientName(app.recipientName);
     setRecipientEmail(app.recipientEmail);
+    setReplyToMessageId(app.messageId);
+    setFollowUpOfId(app.id);
+    if (app.jobDescription) setJobDescription(app.jobDescription);
     setActiveTab('studio');
     runGenerateAll({
       mode: 'follow_up',
       jobTitle: app.jobTitle,
       companyName: app.companyName,
+      jobDescription: app.jobDescription || '',
       recipientName: app.recipientName,
       recipientEmail: app.recipientEmail,
     });
@@ -658,6 +727,13 @@ Requirements:
     return <AuthGate onUnlocked={() => setAuthStatus('unlocked')} />;
   }
 
+  const currentReferenceMs = cooldownCutoffMs ? cooldownCutoffMs + 30 * 24 * 60 * 60 * 1000 : 0;
+  const dueFollowUpCount = currentReferenceMs
+    ? applications.filter(
+        (app) => app.status === 'sent' && new Date(app.followUpDueAt).getTime() <= currentReferenceMs
+      ).length
+    : 0;
+
   return (
     <div className="min-h-screen bg-[#fafafa] text-zinc-900 flex flex-col font-sans">
       <Header
@@ -666,6 +742,7 @@ Requirements:
         apiKey={settings.apiKey}
         gmailConfigured={gmailConfigured}
         trackerCount={applications.length}
+        dueFollowUpCount={dueFollowUpCount}
         authRequired={authRequired}
         onLock={handleLock}
         onOpenSettings={() => setIsSettingsOpen(true)}
@@ -698,6 +775,10 @@ Requirements:
             apiKey={settings.apiKey}
             onAutoPrepareJob={handleAutoPrepareJob}
             onAutoPrepareParsedPost={handleAutoPrepareParsedPost}
+            onBatchLaunch={(items) => {
+              setBatchQueueItems(items);
+              setActiveTab('studio');
+            }}
           />
         )}
 
@@ -713,6 +794,8 @@ Requirements:
         {activeTab === 'tracker' && (
           <ApplicationsTrackerTab
             applications={applications}
+            apiKey={settings.apiKey}
+            resumeText={resumeText}
             onUpdateStatus={handleUpdateApplicationStatus}
             onDelete={handleDeleteApplication}
             onTriggerFollowUp={handleTriggerFollowUp}
@@ -721,6 +804,23 @@ Requirements:
 
         {activeTab === 'studio' && (
           <>
+            {batchQueueItems.length > 0 && (
+              <BatchQueuePanel
+                items={batchQueueItems}
+                masterTex={masterTex}
+                masterPdfName={masterPdfName}
+                resumeText={resumeText}
+                senderName={senderName}
+                senderEmail={senderEmail}
+                tone={tone}
+                apiKey={settings.apiKey}
+                gmailUser={settings.gmailUser}
+                gmailAppPassword={settings.gmailAppPassword}
+                findCooldownMatch={findCooldownMatch}
+                onEmailsSent={loadApplications}
+                onClose={() => setBatchQueueItems([])}
+              />
+            )}
             {isParsingPost && (
               <div
                 role="status"
@@ -757,6 +857,10 @@ Requirements:
               <VerificationPreview
                 key={`${pendingVerification.jobTitle}-${pendingVerification.companyName}-${pendingVerification.recipientEmail}`}
                 initialData={pendingVerification}
+                cooldownMatch={findCooldownMatch(
+                  pendingVerification.recipientEmail,
+                  pendingVerification.companyName
+                )}
                 onApply={handleApplyVerification}
                 onDismiss={() => setPendingVerification(null)}
               />
@@ -904,6 +1008,9 @@ Requirements:
                     {extractedPhones.map((phone) => {
                       const digits = phone.replace(/[^\d]/g, '');
                       const waDigits = digits.length === 10 ? `91${digits}` : digits;
+                      const waMessage =
+                        emailResult?.whatsappPitch ||
+                        `Hi${recipientName ? ` ${recipientName}` : ''}, I'm ${senderName || 'Aditya Singh'} — saw ${companyName || 'your'}'s post for ${jobTitle || 'SDE Intern'}. Sharing my resume PDF here—would love to connect!`;
                       return (
                         <div
                           key={phone}
@@ -918,19 +1025,38 @@ Requirements:
                             <Phone className="w-3 h-3" /> Call
                           </a>
                           <a
-                            href={`https://wa.me/${waDigits}`}
+                            href={`https://wa.me/${waDigits}?text=${encodeURIComponent(waMessage)}`}
                             target="_blank"
                             rel="noreferrer"
                             className="text-[11px] text-emerald-700 hover:text-emerald-900 flex items-center gap-0.5 pl-1 border-l border-zinc-200 font-medium"
-                            title="Open in WhatsApp"
+                            title="Open pre-filled pitch in WhatsApp"
                           >
-                            <MessageCircle className="w-3 h-3" /> WhatsApp
+                            <MessageCircle className="w-3 h-3" /> WhatsApp Pitch
                           </a>
                         </div>
                       );
                     })}
                   </div>
                 )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs text-zinc-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={isInternPivot}
+                      onChange={(e) => setIsInternPivot(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded accent-zinc-900"
+                    />
+                    <span>
+                      Pitch as <strong>SDE Intern / Intern-to-FTE</strong> (re: non-intern role)
+                    </span>
+                  </label>
+                  {findCooldownMatch(recipientEmail, companyName) && (
+                    <span className="text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-0.5">
+                      Already emailed this contact/company within 30 days
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Section 3: Job Description */}
@@ -1163,7 +1289,11 @@ Requirements:
                 recipientName={recipientName}
                 companyName={companyName}
                 jobTitle={jobTitle}
+                jobDescription={jobDescription}
                 mode={mode}
+                replyToMessageId={replyToMessageId}
+                followUpOfId={followUpOfId}
+                extractedPhones={extractedPhones}
                 gmailUser={settings.gmailUser}
                 gmailAppPassword={settings.gmailAppPassword}
                 onEmailSent={loadApplications}

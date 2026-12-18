@@ -1,7 +1,13 @@
 'use client';
 
 import React, { useState } from 'react';
-import { EmailTone, OutreachMode, ParsedHiringPost } from '@/types';
+import {
+  ApplicationLog,
+  EmailTone,
+  InternFitCategory,
+  OutreachMode,
+  ParsedHiringPost,
+} from '@/types';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -10,20 +16,49 @@ import {
   X,
   Phone,
   MessageCircle,
+  ShieldAlert,
+  GraduationCap,
 } from 'lucide-react';
 
 interface VerificationPreviewProps {
   initialData: ParsedHiringPost;
+  cooldownMatch?: ApplicationLog | null;
   onApply: (verified: ParsedHiringPost, andGenerate: boolean) => void;
   onDismiss: () => void;
 }
 
+const INTERN_BADGE_MAP: Record<
+  InternFitCategory,
+  { label: string; className: string }
+> = {
+  direct_intern: {
+    label: 'Direct SDE Intern',
+    className: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  },
+  convertible_sde: {
+    label: 'SDE Role → Intern-Pivot',
+    className: 'bg-sky-50 text-sky-800 border-sky-200',
+  },
+  senior_low_odds: {
+    label: 'Senior / Low Intern Odds',
+    className: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+  spam_warning: {
+    label: 'Unpaid / Consultancy Flag',
+    className: 'bg-rose-50 text-rose-800 border-rose-200',
+  },
+};
+
 export function VerificationPreview({
   initialData,
+  cooldownMatch,
   onApply,
   onDismiss,
 }: VerificationPreviewProps) {
   const [draft, setDraft] = useState<ParsedHiringPost>(initialData);
+  const internBadge = draft.internFitCategory
+    ? INTERN_BADGE_MAP[draft.internFitCategory]
+    : null;
 
   const updateField = <K extends keyof ParsedHiringPost>(
     key: K,
@@ -51,7 +86,36 @@ export function VerificationPreview({
                 Verified by Gemini AI
               </span>
             )}
+            {internBadge && (
+              <span
+                className={`text-[11px] font-medium px-2 py-0.5 rounded-full border flex items-center gap-1 ${internBadge.className}`}
+              >
+                <GraduationCap className="w-3 h-3" />
+                {internBadge.label}
+                {draft.yearsRequired && draft.yearsRequired !== 'Not specified'
+                  ? ` (${draft.yearsRequired})`
+                  : ''}
+              </span>
+            )}
+            {draft.recipientRoleType === 'founder_cto' && (
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-zinc-900 text-white">
+                Founder / CTO Pitch
+              </span>
+            )}
           </div>
+          {draft.internFitReason && (
+            <p className="text-[11px] text-zinc-600">{draft.internFitReason}</p>
+          )}
+          {cooldownMatch && (
+            <div className="mt-1 p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] flex items-center gap-1.5">
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-rose-600" />
+              <span>
+                Cooldown alert: You already emailed{' '}
+                <strong>{cooldownMatch.recipientEmail || cooldownMatch.companyName}</strong> on{' '}
+                {new Date(cooldownMatch.createdAt).toLocaleDateString()}.
+              </span>
+            </div>
+          )}
           {draft.aiError && (
             <p className="text-[11px] text-amber-700">{draft.aiError}</p>
           )}
@@ -162,12 +226,34 @@ export function VerificationPreview({
         />
       </div>
 
+      {draft.internFitCategory !== 'direct_intern' && (
+        <label className="flex items-center gap-2 p-2.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-800 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={Boolean(draft.isInternPivot)}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setDraft((prev) => ({
+                ...prev,
+                isInternPivot: checked,
+                originalPostedRole: checked ? prev.originalPostedRole || prev.jobTitle : undefined,
+              }));
+            }}
+            className="w-3.5 h-3.5 rounded accent-zinc-900"
+          />
+          <span>
+            <strong>Pitch as SDE Intern / Intern-to-FTE sprint</strong> (analyzes this opening and writes an intern pitch for them to consider)
+          </span>
+        </label>
+      )}
+
       {draft.extractedPhones && draft.extractedPhones.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-medium text-zinc-500">Detected Phone:</span>
           {draft.extractedPhones.map((phone) => {
             const digits = phone.replace(/[^\d]/g, '');
             const waDigits = digits.length === 10 ? `91${digits}` : digits;
+            const waPrefill = `Hi${draft.recipientName ? ` ${draft.recipientName}` : ''}, I'm Aditya Singh — saw ${draft.companyName || 'your'}'s post for ${draft.jobTitle || 'SDE Intern'}. ${draft.isInternPivot ? 'Looking for a 3–6 month SDE Intern / Intern-to-FTE role and can contribute immediately.' : 'Sharing my resume PDF here for the SDE Intern role.'} Would love to connect!`;
             return (
               <div
                 key={phone}
@@ -181,12 +267,12 @@ export function VerificationPreview({
                   <Phone className="w-3 h-3" /> Call
                 </a>
                 <a
-                  href={`https://wa.me/${waDigits}`}
+                  href={`https://wa.me/${waDigits}?text=${encodeURIComponent(waPrefill)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="text-[11px] text-emerald-700 hover:text-emerald-900 flex items-center gap-0.5 pl-1 border-l border-zinc-200 font-medium"
                 >
-                  <MessageCircle className="w-3 h-3" /> WhatsApp
+                  <MessageCircle className="w-3 h-3" /> WhatsApp Pitch
                 </a>
               </div>
             );

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAppAuth } from '@/lib/auth';
 import { generateOutreachEmail } from '@/lib/gemini';
+import { findBestMatchingProject } from '@/lib/project-matcher';
+import { readMasterTex } from '@/lib/storage';
 import { GenerateEmailRequest } from '@/types';
 
 export async function POST(req: NextRequest) {
@@ -15,6 +17,17 @@ export async function POST(req: NextRequest) {
         { error: 'Please provide at least a Job Title or Job Description.' },
         { status: 400 }
       );
+    }
+
+    if (!body.matchedProject) {
+      const masterTex = await readMasterTex().catch(() => '');
+      if (masterTex) {
+        body.matchedProject = findBestMatchingProject(
+          masterTex,
+          body.jobDescription || '',
+          body.jobTitle || ''
+        );
+      }
     }
 
     const result = await generateOutreachEmail(body);
