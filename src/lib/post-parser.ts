@@ -243,9 +243,11 @@ function buildToneHook(params: {
 
 function extractJobId(text: string, sourceUrl?: string): string {
   const textMatch = text.match(
-    /(?:job\s*id|req(?:uisition)?\s*(?:id|no|#)?|role\s*id|ref(?:erence)?\s*(?:id|#)?)\s*[:#-]?\s*([A-Z0-9_-]{3,24})/i
+    /\b(?:job\s*(?:id|code|no\.?|#)|requisition\s*(?:id|no\.?|#)?|req(?:\s*(?:id|no\.?|#)|\s*:)|role\s*(?:id|code|#)|ref(?:erence)?(?:\s*(?:id|no\.?|#)|\s*:))\s*[:#-]?\s*([A-Z0-9][A-Z0-9_-]{1,23})\b/i
   );
-  if (textMatch?.[1]) return textMatch[1].trim();
+  if (textMatch?.[1] && /\d/.test(textMatch[1])) {
+    return textMatch[1].trim();
+  }
 
   if (sourceUrl) {
     try {
